@@ -57,7 +57,10 @@ data class Account(val email: String, val hostedDomain: String?) {
     val isWorkspace: Boolean get() = !hostedDomain.isNullOrBlank()
 }
 
-data class EmailView(val subject: String, val from: String, val to: String, val date: String, val body: String)
+data class EmailView(
+    val subject: String, val from: String, val to: String, val date: String, val body: String,
+    val cc: String = "", val replyTo: String = "",
+)
 
 data class CalendarInfo(val id: String, val name: String, val selectedInGoogle: Boolean, val primary: Boolean)
 
@@ -150,7 +153,8 @@ class GoogleClient(private val http: HttpClient) {
         val m = getJson(
             "https://gmail.googleapis.com/gmail/v1/users/me/messages/$id", token,
             listOf("format" to "metadata", "metadataHeaders" to "Subject", "metadataHeaders" to "From",
-                "metadataHeaders" to "To", "metadataHeaders" to "Date"),
+                "metadataHeaders" to "To", "metadataHeaders" to "Date", "metadataHeaders" to "Cc",
+                "metadataHeaders" to "Reply-To"),
         )
         val h = m["payload"].obj()?.get("headers").arr().mapNotNull { x ->
             val o = x.obj(); val n = o.str("name"); val v = o.str("value")
@@ -158,7 +162,7 @@ class GoogleClient(private val http: HttpClient) {
         }.toMap()
         return EmailView(
             subject = h["subject"] ?: "(no subject)", from = h["from"] ?: "", to = h["to"] ?: "",
-            date = h["date"] ?: "", body = runCatching { body(token, id) }.getOrNull()?.trim().orEmpty()
+            date = h["date"] ?: "", cc = h["cc"] ?: "", replyTo = h["reply-to"] ?: "", body = runCatching { body(token, id) }.getOrNull()?.trim().orEmpty()
                 .ifBlank { m.str("snippet") ?: "" }.take(20_000),
         )
     }
@@ -340,4 +344,20 @@ internal fun htmlToText(html: String): String = html
 internal fun gmailLink(email: String, threadId: String): String {
     val user = if (email.contains('@')) "?authuser=" + email.replace("@", "%40").replace("+", "%2B") else ""
     return "https://mail.google.com/mail/u/0/$user#all/$threadId"
+}
+
+/** Splits an address header ("A <a@x>, \"B, C\" <b@x>") into lower-case addresses. */
+fun addresses(header: String): List<String> {
+    val out = mutableListOf<String>()
+    var quoted = false
+    val cur = StringBuilder()
+    for (ch in header) {
+        when {
+            ch == '"' -> { quoted = !quoted; cur.append(ch) }
+            ch == ',' && !quoted -> { out += cur.toString(); cur.clear() }
+            else -> cur.append(ch)
+        }
+    }
+    out += cur.toString()
+    return out.map { com.organizer.core.Rules.address(it) }.filter { it.contains('@') }.distinct()
 }

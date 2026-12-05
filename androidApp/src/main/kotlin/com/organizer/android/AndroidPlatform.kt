@@ -187,6 +187,20 @@ class AndroidPlatform(private val context: Context, private val http: HttpClient
         }
     }
 
+    override fun composeEmail(to: List<String>, cc: List<String>, subject: String, body: String) {
+        val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")).apply {
+            putExtra(Intent.EXTRA_EMAIL, to.toTypedArray())
+            if (cc.isNotEmpty()) putExtra(Intent.EXTRA_CC, cc.toTypedArray())
+            putExtra(Intent.EXTRA_SUBJECT, subject)
+            putExtra(Intent.EXTRA_TEXT, body)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val gmail = Intent(intent).setPackage("com.google.android.gm")
+        runCatching { context.startActivity(gmail) }.onFailure {
+            runCatching { context.startActivity(Intent.createChooser(intent, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
+    }
+
     private fun defaultBrowser(): String? {
         val probe = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.example.com")).addCategory(Intent.CATEGORY_BROWSABLE)
         val pm = context.packageManager

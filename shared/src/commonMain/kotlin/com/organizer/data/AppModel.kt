@@ -46,6 +46,8 @@ interface Platform {
     fun speak(text: String, hebrew: Boolean)
     fun stopSpeaking()
     fun openLink(url: String)
+    /** Opens a new email in the user's mail app (Gmail if installed), pre-filled. Nothing is sent by this app. */
+    fun composeEmail(to: List<String>, cc: List<String>, subject: String, body: String) {}
     fun systemLanguageIsHebrew(): Boolean
     fun setScreenSecure(secure: Boolean)
     fun scheduleMorningSync(minuteOfDay: Int)
@@ -483,6 +485,29 @@ class AppModel(
     fun itemById(id: String): ActionItem? = _state.value.brief?.let { b ->
         (b.timed + b.flexible).firstOrNull { it.item.id == id }?.item ?: b.notToday.firstOrNull { it.item.id == id }?.item
     }
+
+    /** Reply, reply all or forward: opens a pre-filled draft in Gmail. The user sends it there. */
+    fun respond(e: EmailView, mode: String) {
+        val me = _state.value.app.accountEmail?.lowercase()
+        val sender = addresses(e.replyTo.ifBlank { e.from })
+        fun quote() = "\n\nOn ${e.date}, ${e.from} wrote:\n" + e.body.lines().take(80).joinToString("\n") { "> $it" }
+        when (mode) {
+            "reply" -> platform.composeEmail(sender, emptyList(), prefixed("Re:", e.subject), quote())
+            "all" -> {
+                val to = (sender + addresses(e.to)).distinct().filter { it != me }
+                val cc = addresses(e.cc).filter { it != me && it !in to }
+                platform.composeEmail(to, cc, prefixed("Re:", e.subject), quote())
+            }
+            else -> platform.composeEmail(
+                emptyList(), emptyList(), prefixed("Fwd:", e.subject),
+                "\n\n---------- Forwarded message ---------\nFrom: ${e.from}\nDate: ${e.date}\nSubject: ${e.subject}\n" +
+                    "To: ${e.to}\n" + (if (e.cc.isNotBlank()) "Cc: ${e.cc}\n" else "") + "\n" + e.body,
+            )
+        }
+    }
+
+    private fun prefixed(p: String, subject: String) =
+        if (subject.trim().startsWith(p, ignoreCase = true)) subject else "$p $subject"
 
     fun closeEmail() { _state.value = _state.value.copy(email = null) }
 

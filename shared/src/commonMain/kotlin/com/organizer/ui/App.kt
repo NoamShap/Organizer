@@ -158,7 +158,7 @@ fun OrganizerApp(
                         }
                     },
                 ) { padding ->
-                    ui.email?.let { EmailDialog(it, t, onClose = { model.closeEmail() }) }
+                    ui.email?.let { EmailDialog(it, t, onRespond = { mode -> model.respond(it, mode) }, onClose = { model.closeEmail() }) }
                     if (ui.loadingEmail) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     Box(Modifier.padding(padding).fillMaxSize()) {
                         when (tab) {
@@ -608,7 +608,7 @@ private fun RecapLine(model: AppModel, line: String, itemId: String?) {
 }
 
 @Composable
-fun EmailDialog(e: com.organizer.data.EmailView, t: (String) -> String, onClose: () -> Unit) {
+fun EmailDialog(e: com.organizer.data.EmailView, t: (String) -> String, onRespond: (String) -> Unit, onClose: () -> Unit) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onClose,
         title = { Text(e.subject, style = MaterialTheme.typography.titleMedium) },
@@ -625,7 +625,15 @@ fun EmailDialog(e: com.organizer.data.EmailView, t: (String) -> String, onClose:
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
             }
         },
-        confirmButton = { TextButton(onClick = onClose) { Text(t("close")) } },
+        confirmButton = {
+            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = { onRespond("reply") }) { Text("↩ " + t("reply")) }
+                TextButton(onClick = { onRespond("all") }) { Text("↩↩ " + t("reply_all")) }
+                TextButton(onClick = { onRespond("forward") }) { Text("↪ " + t("forward")) }
+                TextButton(onClick = onClose) { Text(t("close")) }
+            }
+        },
     )
 }
 
