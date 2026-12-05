@@ -96,6 +96,8 @@ data class UiState(
     val calendars: List<CalendarInfo> = emptyList(),
     val message: String? = null,
     val loaded: Boolean = false,
+    /** Last sign-in or sync problem, shown on the Sources screen until the next success. */
+    val lastError: String? = null,
 )
 
 /** Shared app logic: state, sync, planning, persistence. UI observes [state]. */
@@ -191,7 +193,9 @@ class AppModel(
         try {
             val token = platform.accessToken(Scopes.forSources(sources + SourceType.LOCAL_NOTES), interactive)
             if (token == null) {
-                message(if (interactive) "Sign-in was cancelled." else "Open Sources to connect your Google account.")
+                val m = if (interactive) "Sign-in did not return access." else "Open Sources to connect your Google account."
+                _state.value = _state.value.copy(lastError = m)
+                message(m)
                 return false
             }
             val account = runCatching { google.account(token) }.getOrNull()
@@ -232,10 +236,14 @@ class AppModel(
                     onboarded = true,
                 )
             }
-            if (errors.isNotEmpty()) message("Some sources failed: " + errors.keys.joinToString { it.name.lowercase() })
+            val detail = errors.entries.joinToString("; ") { "${it.key.name.lowercase()}: ${it.value}" }
+            _state.value = _state.value.copy(lastError = detail.ifBlank { null })
+            if (errors.isNotEmpty()) message("Some sources failed. See Sources for details.")
             return errors.isEmpty()
         } catch (e: Exception) {
-            message("Sync failed: ${e.message}")
+            val m = e.message ?: e.toString()
+            _state.value = _state.value.copy(lastError = m)
+            message(m)
             return false
         } finally {
             _state.value = _state.value.copy(syncing = false)

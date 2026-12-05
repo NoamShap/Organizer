@@ -77,6 +77,7 @@ fun SourcesScreen(model: AppModel, ui: UiState, t: (String) -> String) {
             }
             Text(t("read_only"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 8.dp))
+            ui.lastError?.let { Banner("⚠ $it") }
 
             SectionTitle(t("email"))
             ToggleRow("Gmail", on(SourceType.GMAIL)) { model.setSource(SourceType.GMAIL, it) }

@@ -45,7 +45,8 @@ class MainActivity : FragmentActivity() {
             pendingAuth = d
             authLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
             val r = d.await()
-            if (r.resultCode == RESULT_OK) r.data else null
+            // Even a cancelled result may carry Google's error details in its data.
+            r.resultCode to r.data
         }
         platform.setScreenSecure(app.model.state.value.app.blockScreenshots)
         if (Build.VERSION.SDK_INT >= 33 &&

@@ -17,6 +17,8 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Scope
 import com.orgnaizer.data.Platform
 import io.ktor.client.HttpClient
@@ -40,7 +42,7 @@ import javax.crypto.spec.GCMParameterSpec
 class AndroidPlatform(private val context: Context, private val http: HttpClient) : Platform {
 
     /** Set by MainActivity: shows Google's consent/account screen and returns its result. */
-    var resolver: (suspend (PendingIntent) -> Intent?)? = null
+    var resolver: (suspend (PendingIntent) -> Pair<Int, Intent?>)? = null
     var activity: WeakReference<ComponentActivity>? = null
     private val main = Handler(Looper.getMainLooper())
     private val prefs = context.getSharedPreferences("account", Context.MODE_PRIVATE)
@@ -51,12 +53,34 @@ class AndroidPlatform(private val context: Context, private val http: HttpClient
         val client = Identity.getAuthorizationClient(context)
         val builder = AuthorizationRequest.builder().setRequestedScopes(scopes.map { Scope(it) })
         prefs.getString("email", null)?.let { builder.setAccount(Account(it, "com.google")) }
-        val result = client.authorize(builder.build()).await()
-        if (!result.hasResolution()) return result.accessToken
-        if (!interactive) return null
-        val pi = result.pendingIntent ?: return null
-        val data = resolver?.invoke(pi) ?: return null
-        return client.getAuthorizationResultFromIntent(data).accessToken
+        try {
+            val result = client.authorize(builder.build()).await()
+            if (!result.hasResolution()) return result.accessToken
+            if (!interactive) return null
+            val pi = result.pendingIntent ?: throw IllegalStateException("Google returned no sign-in screen")
+            val resolve = resolver ?: throw IllegalStateException("Open the app to sign in")
+            val (code, data) = resolve(pi)
+            if (data == null) {
+                throw IllegalStateException(
+                    if (code == 0) "Sign-in was closed before finishing (no account chosen or access denied)."
+                    else "Sign-in ended with result $code."
+                )
+            }
+            return client.getAuthorizationResultFromIntent(data).accessToken
+        } catch (e: ApiException) {
+            throw IllegalStateException(explain(e.statusCode, e.message))
+        }
+    }
+
+    private fun explain(code: Int, raw: String?): String = when (code) {
+        CommonStatusCodes.DEVELOPER_ERROR ->
+            "Google rejected the app registration (code 10). In Google Cloud > Clients, the Android client must use " +
+                "package com.orgnaizer.app and SHA-1 DE:E0:14:09:4E:2B:6B:F2:45:1F:4D:CD:C3:CC:CC:B5:54:A5:66:BC, " +
+                "in the same project where the APIs are enabled."
+        CommonStatusCodes.NETWORK_ERROR -> "No connection to Google (code 7). Check the internet connection."
+        CommonStatusCodes.CANCELED, 12501 -> "Sign-in was cancelled."
+        CommonStatusCodes.SIGN_IN_REQUIRED -> "Choose a Google account on this phone first (code 4)."
+        else -> "Google sign-in failed (code $code): ${raw ?: "unknown error"}"
     }
 
     /** Remembers which account was used so later background syncs pick the same one. */
