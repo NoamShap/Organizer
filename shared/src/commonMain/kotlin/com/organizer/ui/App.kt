@@ -328,6 +328,8 @@ fun TodayScreen(
                                 p.recap.forEachIndexed { i, line -> RecapLine(model, line, p.recapItems.getOrNull(i)) }
                             }
                         }
+                        if (p.openItems.isNotEmpty()) Text(t("open_actions"), style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 30.dp, top = 6.dp))
                         p.openItems.mapNotNull { all[it] }.forEach { pi ->
                             val when_ = when {
                                 pi.item.start != null && !pi.item.allDay -> clock(pi.item.start, zone)
@@ -400,8 +402,19 @@ fun ItemRow(model: AppModel, p: PlannedItem, t: (String) -> String, zone: TimeZo
             LevelBadge(p.level)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(a.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
-                    textDecoration = if (done) TextDecoration.LineThrough else null)
+                // The title is the link to the source (emails open in the in-app reader).
+                val linkable = (a.source == com.organizer.core.SourceType.GMAIL && a.id.startsWith("gmail:")) || a.link != null
+                Text(
+                    "${sourceIcon(a.source)} ${a.title}",
+                    style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
+                    color = if (linkable) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    textDecoration = when {
+                        done -> TextDecoration.LineThrough
+                        linkable -> TextDecoration.Underline
+                        else -> null
+                    },
+                    modifier = if (linkable) Modifier.clickable { model.openSource(a) } else Modifier,
+                )
                 Text(
                     listOf(time, if (a.minutes > 0 && a.kind == Kind.FLEXIBLE) "${a.minutes} min" else "", if (p.late) t("late") else "")
                         .filter { it.isNotBlank() }.joinToString(" · "),
@@ -409,16 +422,14 @@ fun ItemRow(model: AppModel, p: PlannedItem, t: (String) -> String, zone: TimeZo
                     color = if (p.late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (p.status == Status.AUTO_DONE) Text(t("done_auto"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                SourceLink(model, a, t)
                 if (expanded) {
                     Spacer(Modifier.height(6.dp))
                     Text(a.reason, style = MaterialTheme.typography.bodySmall)
                     val projectName = model.state.value.app.projects.firstOrNull { it.id == a.project }?.name
                     Text(p.level.label(t) + (projectName?.let { " · ${t("project")}: $it" } ?: ""), style = MaterialTheme.typography.bodySmall)
-                    Row {
-                        if (a.source == com.organizer.core.SourceType.GMAIL && a.id.startsWith("gmail:"))
-                            TextButton(onClick = { model.openEmail(a.id) }) { Text(t("read_email")) }
-                        else if (a.link != null) TextButton(onClick = { model.openSource(a) }) { Text(t("open")) }
+                    // Wraps onto extra lines when the buttons don't fit in one.
+                    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                    androidx.compose.foundation.layout.FlowRow {
                         if (p.status == Status.AUTO_DONE) TextButton(onClick = { model.setDone(a.id, false, autoDone = true) }) { Text(t("reopen")) }
                         TextButton(onClick = { askMove = true }) { Text("⇄ " + t("move_project")) }
                         TextButton(onClick = { askHide = true }) { Text("⊘ " + t("not_relevant")) }
@@ -519,6 +530,12 @@ private fun ProjectHeader(model: AppModel, p: com.organizer.core.ProjectSummary,
             Text("${p.name} · $count", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Text(p.status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
             if (!isCollapsed) p.recap.forEachIndexed { i, line -> RecapLine(model, line, p.recapItems.getOrNull(i)) }
+            val openItems = p.openItems.mapNotNull { model.itemById(it) }
+            if (openItems.isNotEmpty()) {
+                Text(t("open_actions"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.padding(top = 4.dp))
+                openItems.forEach { a -> RecapLine(model, "${sourceIcon(a.source)} ${a.title}", a.id) }
+            }
         }
     }
 }
