@@ -350,11 +350,26 @@ class AppModel(
 
     // ---------------- User actions ----------------
 
-    fun setDone(id: String, done: Boolean, autoDone: Boolean = false) = update {
-        val st = if (done) Status.DONE else Status.OPEN
-        // Reopening an auto-done meeting stores OPEN; unchecking a normal item just clears it.
-        val statuses = if (!done && !autoDone) it.statuses - id else it.statuses + (id to st)
-        it.copy(statuses = statuses, statusDays = it.statusDays + (id to today().toString()))
+    fun setDone(id: String, done: Boolean, autoDone: Boolean = false) {
+        update {
+            val st = if (done) Status.DONE else Status.OPEN
+            // Reopening an auto-done meeting stores OPEN; unchecking a normal item just clears it.
+            val statuses = if (!done && !autoDone) it.statuses - id else it.statuses + (id to st)
+            it.copy(statuses = statuses, statusDays = it.statusDays + (id to today().toString()))
+        }
+        val item = itemById(id) ?: _state.value.app.cachedItems.firstOrNull { it.id == id }
+        if (item != null && item.source == SourceType.TASKS && item.externalRef.isNotBlank() &&
+            _state.value.app.settings.tasksWriteBack && platform.supportsGoogle
+        ) scope.launch {
+            try {
+                val token = platform.accessToken(listOf(Scopes.EMAIL, Scopes.TASKS_WRITE), interactive = true)
+                    ?: run { message("Not updated in Google Tasks: permission not given."); return@launch }
+                google.setTaskDone(token, item.externalRef, done)
+                message(if (done) "Marked done in Google Tasks." else "Reopened in Google Tasks.")
+            } catch (e: Exception) {
+                message("Done here, but Google Tasks wasn't updated: ${e.message}")
+            }
+        }
     }
 
     fun cycleLevel(id: String, current: Level) = update { it.copy(levelOverrides = it.levelOverrides + (id to current.next())) }

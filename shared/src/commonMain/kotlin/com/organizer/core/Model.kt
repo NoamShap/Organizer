@@ -50,6 +50,8 @@ data class SourceItem(
     val notAfter: Int? = null,
     val userLevel: Level? = null,
     val receivedAt: Long? = null,
+    /** Provider reference for write-back (Google Tasks: "listId/taskId"). */
+    val externalRef: String = "",
     /** Calendar: your answer to the invitation (accepted, tentative, needsAction), if any. */
     val response: String = "",
 )
@@ -85,6 +87,8 @@ data class ActionItem(
     val matchKey: String = "",
     /** One short line: who wants what (for summaries), e.g. "Dana asks you to send the budget by 15:00". */
     val ask: String = "",
+    /** Provider reference for write-back (Google Tasks: "listId/taskId"). */
+    val externalRef: String = "",
 )
 
 /**
@@ -169,6 +173,8 @@ data class PlannerSettings(
     val myNames: List<String> = emptyList(),
     /** Items marked "Not relevant" and the rules they imply (the hidden list). */
     val notRelevant: List<NotRelevant> = emptyList(),
+    /** Ticking a Google Tasks item also completes it in Google Tasks (needs the Tasks write permission). */
+    val tasksWriteBack: Boolean = true,
 )
 
 val DEFAULT_CATEGORIES = listOf(

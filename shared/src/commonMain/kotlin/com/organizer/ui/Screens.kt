@@ -288,6 +288,12 @@ fun SettingsScreen(model: AppModel, app: AppState, t: (String) -> String, about:
             }, modifier = Modifier.padding(top = 8.dp)) { Text(t("save")) }
             HorizontalDivider(Modifier.padding(top = 12.dp))
 
+            SectionTitle(t("write_back"))
+            ToggleRow(t("tasks_write_back"), app.settings.tasksWriteBack, note = t("tasks_write_back_note")) {
+                model.setSettings(app.settings.copy(tasksWriteBack = it))
+            }
+            HorizontalDivider(Modifier.padding(top = 12.dp))
+
             SectionTitle(t("nr_list"))
             if (app.settings.notRelevant.isEmpty()) Text(t("nr_empty"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             app.settings.notRelevant.reversed().forEach { r ->

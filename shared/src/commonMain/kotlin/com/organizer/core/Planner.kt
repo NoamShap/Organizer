@@ -188,6 +188,7 @@ object Planner {
                 from = s.from,
                 matchKey = key,
                 ask = ask,
+                externalRef = s.externalRef,
             )
         }
         return out

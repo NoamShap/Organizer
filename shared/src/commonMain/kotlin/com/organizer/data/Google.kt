@@ -6,6 +6,9 @@ import com.organizer.core.SourceType
 import io.ktor.client.HttpClient
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
+import io.ktor.client.request.patch
+import io.ktor.client.request.setBody
+import io.ktor.http.contentType
 import io.ktor.client.request.parameter
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
@@ -34,6 +37,8 @@ object Scopes {
     const val CALENDAR = "https://www.googleapis.com/auth/calendar.readonly"
     const val TASKS = "https://www.googleapis.com/auth/tasks.readonly"
     const val KEEP = "https://www.googleapis.com/auth/keep.readonly"
+    /** Only used when the user ticks a Google Tasks item: lets the app mark it completed. */
+    const val TASKS_WRITE = "https://www.googleapis.com/auth/tasks"
 
     fun forSources(sources: Set<SourceType>): List<String> = buildList {
         add(EMAIL)
@@ -315,6 +320,7 @@ class GoogleClient(private val http: HttpClient) {
                 if (title.isBlank()) continue
                 out += SourceItem(
                     id = "task:${o.str("id")}",
+                    externalRef = "$listId/${o.str("id")}",
                     source = SourceType.TASKS,
                     title = title,
                     text = (o.str("notes")?.take(300) ?: "") + if (o["links"].arr().any { it.obj().str("type") == "email" })
@@ -326,6 +332,21 @@ class GoogleClient(private val http: HttpClient) {
             }
         }
         return out
+    }
+
+    /** Marks a Google Task completed (or open again). The only write the app makes. */
+    suspend fun setTaskDone(token: String, ref: String, done: Boolean) {
+        val (listId, taskId) = ref.split("/", limit = 2).let { it[0] to it.getOrElse(1) { "" } }
+        val body = if (done) """{"status":"completed"}""" else """{"status":"needsAction","completed":null}"""
+        val resp = http.patch("https://tasks.googleapis.com/tasks/v1/lists/${encodePath(listId)}/tasks/${encodePath(taskId)}") {
+            bearerAuth(token)
+            contentType(io.ktor.http.ContentType.Application.Json)
+            setBody(body)
+        }
+        if (!resp.status.isSuccess()) {
+            val msg = runCatching { json.parseToJsonElement(resp.bodyAsText()).obj()?.get("error").obj().str("message") }.getOrNull()
+            throw GoogleApiException(resp.status.value, msg ?: "HTTP ${resp.status.value}")
+        }
     }
 
     // ---------------- Keep (Workspace accounts only) ----------------
