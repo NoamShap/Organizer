@@ -417,6 +417,21 @@ class AppModel(
         }
     }
 
+    /** Opens an item's source: emails in the in-app reader, others at their Google link. */
+    fun openSource(a: ActionItem) {
+        when {
+            a.source == SourceType.GMAIL && a.id.startsWith("gmail:") -> openEmail(a.id)
+            a.link != null -> open(a.link)
+            a.source == SourceType.LOCAL_NOTES -> message("This is one of your notes. Edit it in the Notes tab.")
+            else -> message("No link for this item.")
+        }
+    }
+
+    /** Finds a planned item by id in today's brief. */
+    fun itemById(id: String): ActionItem? = _state.value.brief?.let { b ->
+        (b.timed + b.flexible).firstOrNull { it.item.id == id }?.item ?: b.notToday.firstOrNull { it.item.id == id }?.item
+    }
+
     fun closeEmail() { _state.value = _state.value.copy(email = null) }
 
     fun message(m: String?) { _state.value = _state.value.copy(message = m) }

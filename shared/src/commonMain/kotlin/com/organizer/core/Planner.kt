@@ -295,7 +295,8 @@ object Planner {
                 ProjectSummary(
                     name = def.name, status = status, level = level, openCount = open.size, id = id,
                     openItems = open.take(6).map { it.id },
-                    recap = recap(def, list, open, statuses, now, zone),
+                    recap = recapLinks(def, list, open, statuses, now, zone).map { it.first },
+                    recapItems = recapLinks(def, list, open, statuses, now, zone).map { it.second },
                 )
             }
             .sortedWith(compareBy<ProjectSummary>({ it.level.ordinal }, { -it.openCount }))
@@ -311,39 +312,45 @@ object Planner {
     fun recap(
         def: ProjectDef, all: List<ActionItem>, open: List<ActionItem>, statuses: Map<String, Status>,
         now: Long, zone: TimeZone,
-    ): List<String> {
+    ): List<String> = recapLinks(def, all, open, statuses, now, zone).map { it.first }
+
+    /** Recap lines paired with the id of the item each line is about ("" for none). */
+    fun recapLinks(
+        def: ProjectDef, all: List<ActionItem>, open: List<ActionItem>, statuses: Map<String, Status>,
+        now: Long, zone: TimeZone,
+    ): List<Pair<String, String>> {
         fun clockOf(ms: Long) = Instant.fromEpochMilliseconds(ms).toLocalDateTime(zone).let { fmt(it.hour * 60 + it.minute) }
         fun short(s: String, n: Int = 60) = if (s.length <= n) s else s.take(n - 1).trimEnd() + "…"
-        val out = mutableListOf<String>()
+        val out = mutableListOf<Pair<String, String>>()
 
         open.filter { it.kind == Kind.TIMED && !it.allDay && it.start != null && (it.end ?: it.start) > now }
             .minByOrNull { it.start!! }
-            ?.let { out += "Next: ${short(it.title)} at ${clockOf(it.start!!)}" }
+            ?.let { out += "Next: ${short(it.title)} at ${clockOf(it.start!!)}" to it.id }
 
         val overdue = open.filter { it.restriction.overdue }
-        if (overdue.isNotEmpty()) out += "Overdue: " + overdue.take(2).joinToString("; ") { short(it.title, 40) } +
-            if (overdue.size > 2) " (+${overdue.size - 2})" else ""
+        if (overdue.isNotEmpty()) out += ("Overdue: " + overdue.take(2).joinToString("; ") { short(it.title, 40) } +
+            if (overdue.size > 2) " (+${overdue.size - 2})" else "") to overdue.first().id
 
         val updates = all.filter { it.reason.startsWith("Meeting summary") || it.reason.startsWith("Status update") }
         updates.firstOrNull()?.let { u ->
             val detail = u.reason.substringAfter(": ", "").takeIf { it.isNotBlank() && u.reason.contains("action item") }
-            out += "Latest update: ${short(u.title, 45)}" + (detail?.let { " → ${short(it, 70)}" } ?: "")
+            out += ("Latest update: ${short(u.title, 45)}" + (detail?.let { " → ${short(it, 70)}" } ?: "")) to u.id
         }
 
         val emails = open.filter { it.source == SourceType.GMAIL && it !in updates }
         if (emails.isNotEmpty()) {
             val who = emails.map { it.from.substringBefore('<').trim().trim('"').ifBlank { it.from } }
                 .filter { it.isNotBlank() }.distinct().take(3)
-            out += "${emails.size} email${if (emails.size > 1) "s" else ""} waiting on you" +
-                if (who.isNotEmpty()) " (${who.joinToString(", ")})" else ""
+            out += ("${emails.size} email${if (emails.size > 1) "s" else ""} waiting on you" +
+                if (who.isNotEmpty()) " (${who.joinToString(", ")})" else "") to emails.first().id
         }
 
         val done = all.count { statuses[it.id] == Status.DONE || (it.kind == Kind.TIMED && !it.allDay && (it.end ?: Long.MAX_VALUE) <= now) }
-        if (done > 0) out += "Done today: $done of ${all.size}"
+        if (done > 0) out += "Done today: $done of ${all.size}" to ""
 
         val srcs = def.sources.ifEmpty { all.map { it.source }.toSet() }
-        out += "Active since ${def.firstSeen}" + (if (def.mentions > 0) " · ${def.mentions} related items" else "") +
-            if (srcs.isNotEmpty()) " · " + srcs.mapNotNull { sourceNames[it] }.joinToString(", ") else ""
+        out += ("Active since ${def.firstSeen}" + (if (def.mentions > 0) " · ${def.mentions} related items" else "") +
+            if (srcs.isNotEmpty()) " · " + srcs.mapNotNull { sourceNames[it] }.joinToString(", ") else "") to ""
         return out.take(5)
     }
 

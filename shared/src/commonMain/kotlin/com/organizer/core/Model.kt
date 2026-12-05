@@ -132,6 +132,8 @@ data class ProjectSummary(
     val openItems: List<String> = emptyList(),
     /** Short rule-based recap: what's next, what waits on you, latest updates, history. */
     val recap: List<String> = emptyList(),
+    /** For each recap line, the id of the item it is about ("" if none), so it can link to the source. */
+    val recapItems: List<String> = emptyList(),
 )
 
 @Serializable

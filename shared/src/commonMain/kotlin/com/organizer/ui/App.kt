@@ -93,6 +93,26 @@ fun sourceIcon(s: com.organizer.core.SourceType): String = when (s) {
     com.organizer.core.SourceType.LOCAL_NOTES -> "✎"
 }
 
+fun sourceName(s: com.organizer.core.SourceType, t: (String) -> String): String = when (s) {
+    com.organizer.core.SourceType.GMAIL -> "Gmail"
+    com.organizer.core.SourceType.CALENDAR -> "Google Calendar"
+    com.organizer.core.SourceType.TASKS -> "Google Tasks"
+    com.organizer.core.SourceType.KEEP -> "Google Keep"
+    com.organizer.core.SourceType.LOCAL_NOTES -> t("notes")
+}
+
+/** A small tappable link that opens the item's source. */
+@Composable
+fun SourceLink(model: AppModel, a: com.organizer.core.ActionItem, t: (String) -> String) {
+    Text(
+        "${sourceIcon(a.source)} ${sourceName(a.source, t)} ↗",
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.primary,
+        textDecoration = TextDecoration.Underline,
+        modifier = Modifier.padding(top = 2.dp).clickable { model.openSource(a) },
+    )
+}
+
 fun clock(ms: Long, zone: TimeZone): String =
     Instant.fromEpochMilliseconds(ms).toLocalDateTime(zone).let { fmt(it.hour * 60 + it.minute) }
 
@@ -248,7 +268,7 @@ fun TodayScreen(
                 .filter { it.second.isNotEmpty() }
                 .sortedWith(compareBy({ it.first.level.ordinal }, { -it.second.size }))
             groups.forEach { (p, list) ->
-                item(key = "p" + p.id) { ProjectHeader(p.name, p.status, p.level, p.recap) }
+                item(key = "p" + p.id) { ProjectHeader(model, p) }
                 items(list, key = { "p" + p.id + it.item.id }) { ItemRow(model, it, t, zone) }
             }
             val rest = all.filter { it.item.project == null || it.item.project !in known }
@@ -293,7 +313,7 @@ fun TodayScreen(
                             Column {
                                 Text(p.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                                 Text(p.status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                p.recap.forEach { line -> Text("• $line", style = MaterialTheme.typography.bodySmall) }
+                                p.recap.forEachIndexed { i, line -> RecapLine(model, line, p.recapItems.getOrNull(i)) }
                             }
                         }
                         p.openItems.mapNotNull { all[it] }.forEach { pi ->
@@ -302,8 +322,9 @@ fun TodayScreen(
                                 pi.slotStart != null -> "~" + fmt(pi.slotStart)
                                 else -> ""
                             }
-                            Text("• ${sourceIcon(pi.item.source)} ${pi.item.title}" + if (when_.isNotEmpty()) "  ($when_)" else "",
-                                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 30.dp, top = 4.dp))
+                            Text("• ${sourceIcon(pi.item.source)} ${pi.item.title}" + (if (when_.isNotEmpty()) "  ($when_)" else "") + " ↗",
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(start = 30.dp, top = 4.dp).clickable { model.openSource(pi.item) })
                         }
                     }
                 }
@@ -312,10 +333,10 @@ fun TodayScreen(
         if (brief != null && brief.notToday.isNotEmpty()) item {
             SectionTitle(t("not_today"))
             brief.notToday.forEach { n ->
-                Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(vertical = 4.dp).clickable { model.openSource(n.item) }, verticalAlignment = Alignment.CenterVertically) {
                     LevelBadge(n.level, 22); Spacer(Modifier.width(8.dp))
                     Column {
-                        Text(n.item.title, style = MaterialTheme.typography.bodyMedium)
+                        Text(n.item.title + " ↗", style = MaterialTheme.typography.bodyMedium)
                         Text(n.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -368,6 +389,7 @@ fun ItemRow(model: AppModel, p: PlannedItem, t: (String) -> String, zone: TimeZo
                     color = if (p.late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (p.status == Status.AUTO_DONE) Text(t("done_auto"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                SourceLink(model, a, t)
                 if (expanded) {
                     Spacer(Modifier.height(6.dp))
                     Text(a.reason, style = MaterialTheme.typography.bodySmall)
@@ -376,7 +398,7 @@ fun ItemRow(model: AppModel, p: PlannedItem, t: (String) -> String, zone: TimeZo
                     Row {
                         if (a.source == com.organizer.core.SourceType.GMAIL && a.id.startsWith("gmail:"))
                             TextButton(onClick = { model.openEmail(a.id) }) { Text(t("read_email")) }
-                        else a.link?.let { link -> TextButton(onClick = { model.open(link) }) { Text(t("open")) } }
+                        else if (a.link != null) TextButton(onClick = { model.openSource(a) }) { Text(t("open")) }
                         if (p.status == Status.AUTO_DONE) TextButton(onClick = { model.setDone(a.id, false, autoDone = true) }) { Text(t("reopen")) }
                         TextButton(onClick = { askHide = true }) { Text("⊘ " + t("not_relevant")) }
                     }
@@ -447,24 +469,33 @@ private fun todayOrder(pi: PlannedItem, zone: kotlinx.datetime.TimeZone): Int {
 }
 
 @Composable
-private fun ProjectHeader(name: String, status: String, level: Level, recap: List<String> = emptyList()) {
+private fun ProjectHeader(model: AppModel, p: com.organizer.core.ProjectSummary) {
     Surface(
         Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 2.dp),
         shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.secondaryContainer,
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            LevelBadge(level, 22); Spacer(Modifier.width(8.dp))
+            LevelBadge(p.level, 22); Spacer(Modifier.width(8.dp))
             Column {
-                Text(name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                recap.forEach { line ->
-                    Text("• $line", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(top = 2.dp))
-                }
+                Text(p.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(p.status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                p.recap.forEachIndexed { i, line -> RecapLine(model, line, p.recapItems.getOrNull(i)) }
             }
         }
     }
+}
+
+/** One recap bullet; tappable (opens the source) when it is about a specific item. */
+@Composable
+private fun RecapLine(model: AppModel, line: String, itemId: String?) {
+    val item = itemId?.takeIf { it.isNotBlank() }?.let { model.itemById(it) }
+    Text(
+        "• $line" + if (item != null) " ↗" else "",
+        style = MaterialTheme.typography.bodySmall,
+        color = if (item != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSecondaryContainer,
+        modifier = Modifier.padding(top = 2.dp).then(if (item != null) Modifier.clickable { model.openSource(item) } else Modifier),
+    )
 }
 
 @Composable
