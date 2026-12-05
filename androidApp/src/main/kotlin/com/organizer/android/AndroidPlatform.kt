@@ -55,7 +55,7 @@ class AndroidPlatform(private val context: Context, private val http: HttpClient
         prefs.getString("email", null)?.let { builder.setAccount(Account(it, "com.google")) }
         try {
             val result = client.authorize(builder.build()).await()
-            if (!result.hasResolution()) return result.accessToken
+            if (!result.hasResolution()) return result.accessToken?.takeIf { it.isNotBlank() }
             if (!interactive) return null
             val pi = result.pendingIntent ?: throw IllegalStateException("Google returned no sign-in screen")
             val resolve = resolver ?: throw IllegalStateException("Open the app to sign in")
@@ -66,7 +66,7 @@ class AndroidPlatform(private val context: Context, private val http: HttpClient
                     else "Sign-in ended with result $code."
                 )
             }
-            return client.getAuthorizationResultFromIntent(data).accessToken
+            return client.getAuthorizationResultFromIntent(data).accessToken?.takeIf { it.isNotBlank() }
         } catch (e: ApiException) {
             throw IllegalStateException(explain(e.statusCode, e.message))
         }
