@@ -218,6 +218,7 @@ fun TodayScreen(
 ) {
     var reading by remember { mutableStateOf(false) }
     val drag = remember { DragState() }
+    var showDone by remember { mutableStateOf(false) }
     val zone = model.zone
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         item {
@@ -267,10 +268,12 @@ fun TodayScreen(
         }
         if (brief == null || (brief.timed.isEmpty() && brief.flexible.isEmpty())) {
             item { Text(t("empty"), modifier = Modifier.padding(vertical = 24.dp)) }
+        } else if ((brief.timed + brief.flexible).none { it.status == Status.OPEN }) {
+            item { Text(t("all_done"), modifier = Modifier.padding(vertical = 24.dp)) }
         } else if (byProject) {
             // A collapsible frame per project with today's items linked to it, then a frame for everything else.
             // Drag an item by its ⠿ handle onto another frame, or use "Move to project" in the item.
-            val all = brief.timed + brief.flexible
+            val all = (brief.timed + brief.flexible).filter { it.status == Status.OPEN }
             val known = brief.projects.filter { it.id.isNotBlank() }.map { it.id }.toSet()
             val groups = brief.projects.filter { it.id.isNotBlank() }
                 .map { p -> p to all.filter { it.item.project == p.id }.sortedWith(compareBy({ todayOrder(it, zone) }, { it.level.ordinal })) }
@@ -310,9 +313,9 @@ fun TodayScreen(
             }
         } else {
             item { SectionTitle("${t("brief")} · ${t("timed")}") }
-            items(brief.timed, key = { "t" + it.item.id }) { ItemRow(model, it, t, zone) }
+            items(brief.timed.filter { it.status == Status.OPEN }, key = { "t" + it.item.id }) { ItemRow(model, it, t, zone) }
             item { SectionTitle(t("anytime")) }
-            items(brief.flexible, key = { "f" + it.item.id }) { ItemRow(model, it, t, zone) }
+            items(brief.flexible.filter { it.status == Status.OPEN }, key = { "f" + it.item.id }) { ItemRow(model, it, t, zone) }
         }
         if (!byProject && brief != null && brief.projects.isNotEmpty()) item {
             SectionTitle(t("projects"))
@@ -344,6 +347,19 @@ fun TodayScreen(
                     }
                 }
             }
+        }
+        // Done items (marked by you, or meetings that ended) move to a hidden list; tap to show and reopen.
+        val doneItems = brief?.let { (it.timed + it.flexible).filter { p -> p.status != Status.OPEN } }.orEmpty()
+        if (doneItems.isNotEmpty()) {
+            item(key = "done-header") {
+                Text(
+                    (if (showDone) "▾ " else "▸ ") + t("done_list") + " · ${doneItems.size}",
+                    style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp).clickable { showDone = !showDone },
+                )
+            }
+            if (showDone) items(doneItems, key = { "d" + it.item.id }) { ItemRow(model, it, t, zone) }
         }
         if (brief != null && brief.notToday.isNotEmpty()) item {
             SectionTitle(t("not_today"))
