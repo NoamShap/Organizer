@@ -27,6 +27,8 @@ object Planner {
         var undatedTasks = 0
 
         for (s in sources) {
+            val key = Rules.matchKey(s.title)
+            if (Rules.isNotRelevant(settings.notRelevant, s.id, s.source, s.from, key)) continue
             val all = "${s.title}\n${s.text}"
             val vip = s.from.isNotBlank() && settings.vipPeople.any { it.isNotBlank() && Rules.containsAny(s.from, listOf(it)) }
             var level = Level.NORMAL
@@ -154,6 +156,8 @@ object Planner {
                 category = category?.name,
                 project = project?.id,
                 link = s.link,
+                from = s.from,
+                matchKey = key,
             )
         }
         return out

@@ -79,6 +79,25 @@ data class ActionItem(
     val category: String? = null,
     val project: String? = null,
     val link: String? = null,
+    /** Email sender (From header), used for "not relevant" rules. */
+    val from: String = "",
+    /** Normalized subject/title, used to recognise similar items. */
+    val matchKey: String = "",
+)
+
+/**
+ * An item the user marked "Not relevant". [scope] says what else it hides:
+ * ITEM = only this item, SIMILAR = items with the same normalized title/subject, SENDER = all email from [sender].
+ */
+@Serializable
+data class NotRelevant(
+    val itemId: String,
+    val title: String,
+    val source: SourceType,
+    val scope: String = "SIMILAR",
+    val matchKey: String = "",
+    val sender: String = "",
+    val date: String = "",
 )
 
 @Serializable
@@ -142,6 +161,8 @@ data class PlannerSettings(
     val emailDays: Int = 2,
     /** Names you are called by in meeting notes, to spot action items assigned to you. */
     val myNames: List<String> = emptyList(),
+    /** Items marked "Not relevant" and the rules they imply (the hidden list). */
+    val notRelevant: List<NotRelevant> = emptyList(),
 )
 
 val DEFAULT_CATEGORIES = listOf(

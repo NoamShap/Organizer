@@ -332,6 +332,7 @@ fun Banner(text: String) {
 @Composable
 fun ItemRow(model: AppModel, p: PlannedItem, t: (String) -> String, zone: TimeZone) {
     var expanded by remember { mutableStateOf(false) }
+    var askHide by remember { mutableStateOf(false) }
     val a = p.item
     val done = p.status != Status.OPEN
     val time = when {
@@ -371,12 +372,37 @@ fun ItemRow(model: AppModel, p: PlannedItem, t: (String) -> String, zone: TimeZo
                     Row {
                         a.link?.let { link -> TextButton(onClick = { model.open(link) }) { Text(t("open")) } }
                         if (p.status == Status.AUTO_DONE) TextButton(onClick = { model.setDone(a.id, false, autoDone = true) }) { Text(t("reopen")) }
+                        TextButton(onClick = { askHide = true }) { Text("⊘ " + t("not_relevant")) }
                     }
                 }
             }
             Checkbox(checked = done, onCheckedChange = { model.setDone(a.id, it, autoDone = p.status == Status.AUTO_DONE) })
         }
     }
+    if (askHide) NotRelevantDialog(a, t, onPick = { model.markNotRelevant(a, it); askHide = false }, onClose = { askHide = false })
+}
+
+@Composable
+fun NotRelevantDialog(a: com.organizer.core.ActionItem, t: (String) -> String, onPick: (String) -> Unit, onClose: () -> Unit) {
+    val sender = com.organizer.core.Rules.displayName(a.from)
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(t("not_relevant")) },
+        text = {
+            Column {
+                Text(a.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(8.dp))
+                Text(t("nr_hint"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = { onPick("SIMILAR") }, modifier = Modifier.fillMaxWidth()) { Text(t("nr_similar")) }
+                if (a.source == com.organizer.core.SourceType.GMAIL && a.from.isNotBlank())
+                    OutlinedButton(onClick = { onPick("SENDER") }, modifier = Modifier.fillMaxWidth()) { Text(t("nr_sender").replace("%1", sender)) }
+                OutlinedButton(onClick = { onPick("ITEM") }, modifier = Modifier.fillMaxWidth()) { Text(t("nr_item")) }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onClose) { Text(t("cancel")) } },
+    )
 }
 
 @Composable

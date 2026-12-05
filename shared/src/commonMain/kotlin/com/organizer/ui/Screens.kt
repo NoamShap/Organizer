@@ -288,6 +288,26 @@ fun SettingsScreen(model: AppModel, app: AppState, t: (String) -> String) {
             }, modifier = Modifier.padding(top = 8.dp)) { Text(t("save")) }
             HorizontalDivider(Modifier.padding(top = 12.dp))
 
+            SectionTitle(t("nr_list"))
+            if (app.settings.notRelevant.isEmpty()) Text(t("nr_empty"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            app.settings.notRelevant.reversed().forEach { r ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(r.title, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            when (r.scope) {
+                                "SENDER" -> t("nr_sender_short").replace("%1", r.sender)
+                                "ITEM" -> t("nr_item_short")
+                                else -> t("nr_similar_short")
+                            } + if (r.date.isNotBlank()) " · ${r.date}" else "",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = { model.restoreNotRelevant(r) }) { Text(t("restore")) }
+                }
+            }
+            HorizontalDivider(Modifier.padding(top = 12.dp))
+
             SectionTitle(t("privacy"))
             ToggleRow(t("app_lock"), app.appLock) { model.setAppLock(it) }
             ToggleRow(t("block_shots"), app.blockScreenshots) { model.setBlockScreenshots(it) }

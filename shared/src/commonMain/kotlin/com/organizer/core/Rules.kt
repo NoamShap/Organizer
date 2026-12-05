@@ -116,6 +116,25 @@ object Rules {
     }
 
     /** Strips "Re:", "Fwd:" and similar prefixes so emails in one conversation group together. */
+    /** Title with reply prefixes, numbers, dates and punctuation removed, so recurring items compare equal. */
+    fun matchKey(title: String): String =
+        subjectKey(title).replace(Regex("[0-9]+"), " ").replace(Regex("[^\\p{L}\\s]"), " ")
+            .replace(Regex("\\s+"), " ").trim()
+
+    /** Email address from a From header: "Dana <dana@x.com>" -> "dana@x.com". */
+    fun address(from: String): String =
+        (Regex("<([^>]+)>").find(from)?.groupValues?.get(1) ?: from).trim().lowercase()
+
+    /** True if [a] is hidden by one of the user's "Not relevant" marks. */
+    fun isNotRelevant(rules: List<NotRelevant>, id: String, source: SourceType, from: String, key: String): Boolean =
+        rules.any { r ->
+            when (r.scope) {
+                "ITEM" -> r.itemId == id
+                "SENDER" -> r.itemId == id || (r.sender.isNotBlank() && address(from) == r.sender)
+                else -> r.itemId == id || (r.matchKey.isNotBlank() && r.source == source && key == r.matchKey)
+            }
+        }
+
     fun subjectKey(subject: String): String =
         subject.replace(Regex("""^\s*((re|fw|fwd|השב|הועבר)\s*:\s*)+""", RegexOption.IGNORE_CASE), "").trim().lowercase()
 

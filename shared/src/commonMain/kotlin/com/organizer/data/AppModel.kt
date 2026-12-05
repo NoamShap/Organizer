@@ -9,6 +9,8 @@ import com.organizer.core.Planner
 import com.organizer.core.PlannerSettings
 import com.organizer.core.ProjectDef
 import com.organizer.core.Projects
+import com.organizer.core.NotRelevant
+import com.organizer.core.Rules
 import com.organizer.core.SourceItem
 import com.organizer.core.SourceType
 import com.organizer.core.Status
@@ -167,7 +169,10 @@ class AppModel(
         val local = Planner.extract(localNoteItems(app, today), app.categories, app.settings, today, app.projects)
         // Keep each item's project if it still exists; otherwise re-link by title (after the user edits projects).
         val visible = app.projects.filter { !it.hidden }
-        val linked = (google + local).map { a ->
+        val shown = (google + local).filterNot { a ->
+            Rules.isNotRelevant(app.settings.notRelevant, a.id, a.source, a.from, a.matchKey.ifBlank { Rules.matchKey(a.title) })
+        }
+        val linked = shown.map { a ->
             val keep = visible.any { it.id == a.project }
             if (keep) a else a.copy(project = Projects.match(visible, "${a.title}\n${a.reason}")?.id)
         }
@@ -359,6 +364,24 @@ class AppModel(
     fun setSettings(s: PlannerSettings) = update { it.copy(settings = s) }
     fun setLanguage(l: LanguageMode) = update { it.copy(language = l) }
     fun setAppLock(on: Boolean) = update { it.copy(appLock = on) }
+    /** Hides an item (and, by [scope], similar ones) and keeps it on the hidden list in Settings. */
+    fun markNotRelevant(a: ActionItem, scope: String) {
+        val rule = NotRelevant(
+            itemId = a.id, title = a.title, source = a.source, scope = scope,
+            matchKey = a.matchKey.ifBlank { Rules.matchKey(a.title) },
+            sender = if (scope == "SENDER") Rules.address(a.from) else "",
+            date = today().toString(),
+        )
+        update { it.copy(settings = it.settings.copy(notRelevant = it.settings.notRelevant.filterNot { r -> r.itemId == a.id } + rule)) }
+        message("Hidden. Restore it from Settings > Not relevant.")
+    }
+
+    /** Takes an entry off the hidden list; its items come back at the next refresh. */
+    fun restoreNotRelevant(r: NotRelevant) {
+        update { it.copy(settings = it.settings.copy(notRelevant = it.settings.notRelevant - r)) }
+        sync()
+    }
+
     fun setGroupByProject(on: Boolean) = update { it.copy(groupByProject = on) }
 
     fun setBlockScreenshots(on: Boolean) {
