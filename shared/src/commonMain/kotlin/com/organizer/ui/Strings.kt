@@ -5,7 +5,8 @@ object Strings {
     private val en = mapOf(
         "today" to "Today", "sources" to "Sources", "notes" to "Notes", "settings" to "Settings",
         "brief" to "Daily brief", "timed" to "Timed", "anytime" to "Anytime today",
-        "projects" to "Ongoing tasks and projects", "by_project" to "By project", "not_relevant" to "Not relevant",
+        "projects" to "Ongoing tasks and projects", "by_project" to "By project", "read_email" to "Read email", "email_from" to "From", "email_to" to "To", "close" to "Close",
+        "email_reply_hint" to "To reply, search for the subject in Gmail. The Gmail app can't be opened at one message from another app.", "not_relevant" to "Not relevant",
         "nr_hint" to "It will be hidden and kept on the Not relevant list in Settings, where you can restore it.",
         "nr_similar" to "Hide this and similar items", "nr_sender" to "Hide all email from %1", "nr_item" to "Hide only this item",
         "nr_list" to "Not relevant (hidden)", "nr_empty" to "Nothing hidden. Open an item and tap Not relevant to hide it.",
@@ -55,7 +56,8 @@ object Strings {
     private val he = mapOf(
         "today" to "היום", "sources" to "מקורות", "notes" to "פתקים", "settings" to "הגדרות",
         "brief" to "תדריך יומי", "timed" to "בשעה קבועה", "anytime" to "במהלך היום",
-        "projects" to "משימות ופרויקטים פתוחים", "by_project" to "לפי פרויקט", "not_relevant" to "לא רלוונטי",
+        "projects" to "משימות ופרויקטים פתוחים", "by_project" to "לפי פרויקט", "read_email" to "קריאת המייל", "email_from" to "מאת", "email_to" to "אל", "close" to "סגירה",
+        "email_reply_hint" to "כדי להשיב, חפשו את הנושא ב-Gmail. אפליקציית Gmail לא מאפשרת לפתוח הודעה מסוימת מאפליקציה אחרת.", "not_relevant" to "לא רלוונטי",
         "nr_hint" to "הפריט יוסתר וישמר ברשימת 'לא רלוונטי' בהגדרות, שם אפשר לשחזר אותו.",
         "nr_similar" to "הסתר פריט זה ופריטים דומים", "nr_sender" to "הסתר את כל המיילים מ-%1", "nr_item" to "הסתר רק פריט זה",
         "nr_list" to "לא רלוונטי (מוסתר)", "nr_empty" to "אין פריטים מוסתרים. פתחו פריט והקישו 'לא רלוונטי' כדי להסתיר.",

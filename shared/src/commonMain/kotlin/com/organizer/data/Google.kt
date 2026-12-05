@@ -57,6 +57,8 @@ data class Account(val email: String, val hostedDomain: String?) {
     val isWorkspace: Boolean get() = !hostedDomain.isNullOrBlank()
 }
 
+data class EmailView(val subject: String, val from: String, val to: String, val date: String, val body: String)
+
 data class CalendarInfo(val id: String, val name: String, val selectedInGoogle: Boolean, val primary: Boolean)
 
 /** Thin read-only client for the Google REST APIs the app uses. */
@@ -140,6 +142,24 @@ class GoogleClient(private val http: HttpClient) {
             isNewsletter = newsletter,
             isUnread = "UNREAD" in labels,
             receivedAt = m.str("internalDate")?.toLongOrNull(),
+        )
+    }
+
+    /** One email for reading inside the app (headers + plain text). Nothing is stored. */
+    suspend fun readEmail(token: String, id: String): EmailView {
+        val m = getJson(
+            "https://gmail.googleapis.com/gmail/v1/users/me/messages/$id", token,
+            listOf("format" to "metadata", "metadataHeaders" to "Subject", "metadataHeaders" to "From",
+                "metadataHeaders" to "To", "metadataHeaders" to "Date"),
+        )
+        val h = m["payload"].obj()?.get("headers").arr().mapNotNull { x ->
+            val o = x.obj(); val n = o.str("name"); val v = o.str("value")
+            if (n != null && v != null) n.lowercase() to v else null
+        }.toMap()
+        return EmailView(
+            subject = h["subject"] ?: "(no subject)", from = h["from"] ?: "", to = h["to"] ?: "",
+            date = h["date"] ?: "", body = runCatching { body(token, id) }.getOrNull()?.trim().orEmpty()
+                .ifBlank { m.str("snippet") ?: "" }.take(20_000),
         )
     }
 
@@ -241,9 +261,10 @@ class GoogleClient(private val http: HttpClient) {
                     id = "task:${o.str("id")}",
                     source = SourceType.TASKS,
                     title = title,
-                    text = o.str("notes")?.take(300) ?: "",
+                    text = (o.str("notes")?.take(300) ?: "") + if (o["links"].arr().any { it.obj().str("type") == "email" })
+                        "\n(created from an email in Gmail)" else "",
                     dueDate = o.str("due"),
-                    link = o.str("webViewLink"),
+                    link = o["links"].arr().firstOrNull { it.obj().str("type") == "email" }.obj().str("link") ?: o.str("webViewLink"),
                     listName = listName,
                 )
             }

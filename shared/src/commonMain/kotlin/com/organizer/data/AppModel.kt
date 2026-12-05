@@ -108,6 +108,9 @@ data class UiState(
     val loaded: Boolean = false,
     /** Last sign-in or sync problem, shown on the Sources screen until the next success. */
     val lastError: String? = null,
+    /** Email open in the in-app reader (null = closed); loadingEmail while it is fetched. */
+    val email: EmailView? = null,
+    val loadingEmail: Boolean = false,
 )
 
 /** Shared app logic: state, sync, planning, persistence. UI observes [state]. */
@@ -398,6 +401,23 @@ class AppModel(
     }
     fun stopReading() = platform.stopSpeaking()
     fun open(url: String) = platform.openLink(url)
+
+    /** Shows an email inside the app. The Gmail app cannot be opened at one message from another app. */
+    fun openEmail(itemId: String) = scope.launch {
+        val id = itemId.removePrefix("gmail:")
+        _state.value = _state.value.copy(loadingEmail = true)
+        try {
+            val token = platform.accessToken(listOf(Scopes.EMAIL, Scopes.GMAIL), interactive = true)
+            if (token == null) { message("Connect your Google account in Sources first."); return@launch }
+            _state.value = _state.value.copy(email = google.readEmail(token, id))
+        } catch (e: Exception) {
+            message("Could not open the email: ${e.message}")
+        } finally {
+            _state.value = _state.value.copy(loadingEmail = false)
+        }
+    }
+
+    fun closeEmail() { _state.value = _state.value.copy(email = null) }
 
     fun message(m: String?) { _state.value = _state.value.copy(message = m) }
 }

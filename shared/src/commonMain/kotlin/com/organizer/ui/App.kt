@@ -12,6 +12,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -127,6 +128,8 @@ fun OrganizerApp(model: AppModel, locked: Boolean, onUnlock: () -> Unit) {
                         }
                     },
                 ) { padding ->
+                    ui.email?.let { EmailDialog(it, t, onClose = { model.closeEmail() }) }
+                    if (ui.loadingEmail) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     Box(Modifier.padding(padding).fillMaxSize()) {
                         when (tab) {
                             0 -> TodayScreen(model, ui.brief, ui.syncing, ui.app.lastSync, ui.app.sourceErrors.keys.map { it.name.lowercase() }, t, hebrew, ui.app.groupByProject)
@@ -370,7 +373,9 @@ fun ItemRow(model: AppModel, p: PlannedItem, t: (String) -> String, zone: TimeZo
                     val projectName = model.state.value.app.projects.firstOrNull { it.id == a.project }?.name
                     Text(p.level.label(t) + (projectName?.let { " · ${t("project")}: $it" } ?: ""), style = MaterialTheme.typography.bodySmall)
                     Row {
-                        a.link?.let { link -> TextButton(onClick = { model.open(link) }) { Text(t("open")) } }
+                        if (a.source == com.organizer.core.SourceType.GMAIL && a.id.startsWith("gmail:"))
+                            TextButton(onClick = { model.openEmail(a.id) }) { Text(t("read_email")) }
+                        else a.link?.let { link -> TextButton(onClick = { model.open(link) }) { Text(t("open")) } }
                         if (p.status == Status.AUTO_DONE) TextButton(onClick = { model.setDone(a.id, false, autoDone = true) }) { Text(t("reopen")) }
                         TextButton(onClick = { askHide = true }) { Text("⊘ " + t("not_relevant")) }
                     }
@@ -455,4 +460,26 @@ private fun ProjectHeader(name: String, status: String, level: Level) {
             }
         }
     }
+}
+
+@Composable
+fun EmailDialog(e: com.organizer.data.EmailView, t: (String) -> String, onClose: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(e.subject, style = MaterialTheme.typography.titleMedium) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("${t("email_from")}: ${e.from}", style = MaterialTheme.typography.bodySmall)
+                if (e.to.isNotBlank()) Text("${t("email_to")}: ${e.to}", style = MaterialTheme.typography.bodySmall)
+                Text(e.date, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    Text(e.body.replace(Regex("\\n{3,}"), "\n\n"), style = MaterialTheme.typography.bodyMedium)
+                }
+                Text(t("email_reply_hint"), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text(t("close")) } },
+    )
 }
