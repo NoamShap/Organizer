@@ -60,3 +60,24 @@ class ProjectsTest {
         assertTrue(detect(listOf(old)).none { it.id == "a1" })
     }
 }
+
+class ProjectRecapTest {
+    @kotlin.test.Test fun recapListsNextOverdueAndHistory() {
+        val zone = kotlinx.datetime.TimeZone.UTC
+        val def = ProjectDef("p1", "Atlas", listOf("atlas"), firstSeen = "2026-11-20", lastSeen = "2026-12-05", mentions = 9,
+            sources = setOf(SourceType.GMAIL, SourceType.CALENDAR))
+        val now = 10L * 3_600_000
+        val meeting = ActionItem("c1", SourceType.CALENDAR, "Atlas sync", "", Kind.TIMED, start = 14L * 3_600_000,
+            end = 15L * 3_600_000, minutes = 60, level = Level.NORMAL, project = "p1")
+        val task = ActionItem("t1", SourceType.TASKS, "Atlas budget", "", Kind.FLEXIBLE,
+            restriction = Restriction(overdue = true), minutes = 30, level = Level.HIGH, project = "p1")
+        val mail = ActionItem("g1", SourceType.GMAIL, "Atlas specs", "Email from Dana", Kind.FLEXIBLE, minutes = 15,
+            level = Level.NORMAL, project = "p1", from = "Dana Levi <dana@x.com>")
+        val all = listOf(meeting, task, mail)
+        val r = Planner.recap(def, all, all, emptyMap(), now, zone)
+        kotlin.test.assertEquals("Next: Atlas sync at 14:00", r[0])
+        kotlin.test.assertEquals("Overdue: Atlas budget", r[1])
+        kotlin.test.assertEquals("1 email waiting on you (Dana Levi)", r[2])
+        kotlin.test.assertTrue(r.last().startsWith("Active since 2026-11-20 · 9 related items"))
+    }
+}

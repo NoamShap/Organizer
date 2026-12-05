@@ -130,6 +130,8 @@ data class ProjectSummary(
     val id: String = "",
     /** Ids of today's open items linked to this project, most important first. */
     val openItems: List<String> = emptyList(),
+    /** Short rule-based recap: what's next, what waits on you, latest updates, history. */
+    val recap: List<String> = emptyList(),
 )
 
 @Serializable

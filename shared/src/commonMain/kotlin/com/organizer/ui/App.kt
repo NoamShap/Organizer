@@ -248,7 +248,7 @@ fun TodayScreen(
                 .filter { it.second.isNotEmpty() }
                 .sortedWith(compareBy({ it.first.level.ordinal }, { -it.second.size }))
             groups.forEach { (p, list) ->
-                item(key = "p" + p.id) { ProjectHeader(p.name, p.status, p.level) }
+                item(key = "p" + p.id) { ProjectHeader(p.name, p.status, p.level, p.recap) }
                 items(list, key = { "p" + p.id + it.item.id }) { ItemRow(model, it, t, zone) }
             }
             val rest = all.filter { it.item.project == null || it.item.project !in known }
@@ -293,6 +293,7 @@ fun TodayScreen(
                             Column {
                                 Text(p.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                                 Text(p.status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                p.recap.forEach { line -> Text("• $line", style = MaterialTheme.typography.bodySmall) }
                             }
                         }
                         p.openItems.mapNotNull { all[it] }.forEach { pi ->
@@ -446,7 +447,7 @@ private fun todayOrder(pi: PlannedItem, zone: kotlinx.datetime.TimeZone): Int {
 }
 
 @Composable
-private fun ProjectHeader(name: String, status: String, level: Level) {
+private fun ProjectHeader(name: String, status: String, level: Level, recap: List<String> = emptyList()) {
     Surface(
         Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 2.dp),
         shape = RoundedCornerShape(10.dp),
@@ -457,6 +458,10 @@ private fun ProjectHeader(name: String, status: String, level: Level) {
             Column {
                 Text(name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                recap.forEach { line ->
+                    Text("• $line", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(top = 2.dp))
+                }
             }
         }
     }
