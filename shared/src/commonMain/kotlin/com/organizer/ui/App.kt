@@ -336,7 +336,8 @@ fun TodayScreen(
                                 pi.slotStart != null -> "~" + fmt(pi.slotStart)
                                 else -> ""
                             }
-                            Text("• ${sourceIcon(pi.item.source)} ${pi.item.title}" + (if (when_.isNotEmpty()) "  ($when_)" else "") + " ↗",
+                            Text("• ${sourceIcon(pi.item.source)} " + pi.item.ask.ifBlank { pi.item.reason.substringBefore(",") } +
+                                (if (when_.isNotEmpty()) "  ($when_)" else "") + " ↗",
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.padding(start = 30.dp, top = 4.dp).clickable { model.openSource(pi.item) })
                         }
@@ -534,7 +535,7 @@ private fun ProjectHeader(model: AppModel, p: com.organizer.core.ProjectSummary,
             if (openItems.isNotEmpty()) {
                 Text(t("open_actions"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.padding(top = 4.dp))
-                openItems.forEach { a -> RecapLine(model, "${sourceIcon(a.source)} ${a.title}", a.id) }
+                openItems.forEach { a -> RecapLine(model, "${sourceIcon(a.source)} " + a.ask.ifBlank { a.reason.substringBefore(",") }, a.id) }
             }
         }
     }

@@ -83,6 +83,8 @@ data class ActionItem(
     val from: String = "",
     /** Normalized subject/title, used to recognise similar items. */
     val matchKey: String = "",
+    /** One short line: who wants what (for summaries), e.g. "Dana asks you to send the budget by 15:00". */
+    val ask: String = "",
 )
 
 /**

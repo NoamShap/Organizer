@@ -135,6 +135,16 @@ object Rules {
             }
         }
 
+    /** The first sentence of [text] that asks for something, shortened to [max] characters. */
+    fun requestSentence(text: String, max: Int = 90): String? {
+        val sentences = text.replace("\r", "").split(Regex("(?<=[.!?])\\s+|\\n+"))
+            .map { it.trim().trimStart('-', '*', '•', '>', ' ') }
+            .filter { it.length in 6..400 && !it.startsWith("On ") && !it.contains("wrote:") }
+        val hit = sentences.firstOrNull { looksLikeRequest(it) } ?: return null
+        val clean = hit.replace(Regex("^(hi|hello|hey|dear|שלום|היי)[^,]*,\\s*", RegexOption.IGNORE_CASE), "")
+        return if (clean.length <= max) clean else clean.take(max - 1).trimEnd() + "…"
+    }
+
     fun subjectKey(subject: String): String =
         subject.replace(Regex("""^\s*((re|fw|fwd|השב|הועבר)\s*:\s*)+""", RegexOption.IGNORE_CASE), "").trim().lowercase()
 

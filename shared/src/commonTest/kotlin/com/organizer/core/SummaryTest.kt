@@ -61,4 +61,22 @@ class SummaryTest {
         val out = Planner.extract(listOf(item), emptyList(), PlannerSettings(), today)
         assertTrue(out[0].reason.contains("haven't replied"))
     }
+
+    @Test fun emailAskSaysWhoWantsWhat() {
+        val item = SourceItem(
+            id = "gmail:9", source = SourceType.GMAIL, title = "Contract",
+            text = "Hi Noam, thanks for yesterday. Could you sign the contract by 16:00? Thanks", from = "Dana Levi <dana@x.com>",
+        )
+        val out = Planner.extract(listOf(item), emptyList(), PlannerSettings(), today)
+        assertEquals("Dana Levi: Could you sign the contract by 16:00?", out[0].ask)
+    }
+
+    @Test fun summaryAskNamesYourPart() {
+        val item = SourceItem(
+            id = "gmail:1", source = SourceType.GMAIL, title = "Notes: \"Q1 launch\"",
+            text = gemini, from = "Gemini <gemini-notes@google.com>",
+        )
+        val out = Planner.extract(listOf(item), emptyList(), PlannerSettings(myNames = listOf("Noam")), today)
+        assertEquals("Meeting summary (Gemini): you send the budget to finance by 15:00", out[0].ask)
+    }
 }

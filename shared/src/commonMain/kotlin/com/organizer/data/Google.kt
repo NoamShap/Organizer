@@ -231,6 +231,9 @@ class GoogleClient(private val http: HttpClient) {
                     start = start, end = end, allDay = allDay,
                     link = ev.str("htmlLink"),
                     calendarName = cal.name,
+                    from = ev["organizer"].obj().let { o ->
+                        if (o.bool("self") == true) "" else (o.str("displayName") ?: o.str("email") ?: "")
+                    },
                     response = ev["attendees"].arr().firstOrNull { it.obj().bool("self") == true }
                         .obj().str("responseStatus") ?: "",
                 )

@@ -68,15 +68,15 @@ class ProjectRecapTest {
             sources = setOf(SourceType.GMAIL, SourceType.CALENDAR))
         val now = 10L * 3_600_000
         val meeting = ActionItem("c1", SourceType.CALENDAR, "Atlas sync", "", Kind.TIMED, start = 14L * 3_600_000,
-            end = 15L * 3_600_000, minutes = 60, level = Level.NORMAL, project = "p1")
+            end = 15L * 3_600_000, minutes = 60, level = Level.NORMAL, project = "p1", ask = "Meeting set by Ron")
         val task = ActionItem("t1", SourceType.TASKS, "Atlas budget", "", Kind.FLEXIBLE,
             restriction = Restriction(overdue = true), minutes = 30, level = Level.HIGH, project = "p1")
         val mail = ActionItem("g1", SourceType.GMAIL, "Atlas specs", "Email from Dana", Kind.FLEXIBLE, minutes = 15,
             level = Level.NORMAL, project = "p1", from = "Dana Levi <dana@x.com>")
         val all = listOf(meeting, task, mail)
         val r = Planner.recap(def, all, all, emptyMap(), now, zone)
-        kotlin.test.assertEquals("Next: Atlas sync at 14:00", r[0])
-        kotlin.test.assertEquals("Overdue: Atlas budget", r[1])
+        kotlin.test.assertEquals("Next at 14:00: Meeting set by Ron", r[0])
+        kotlin.test.assertEquals("1 overdue task waiting on you", r[1])
         kotlin.test.assertEquals("1 email waiting on you (Dana Levi)", r[2])
         kotlin.test.assertTrue(r.last().startsWith("Active since 2026-11-20 · 9 related items"))
     }

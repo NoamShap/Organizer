@@ -36,12 +36,19 @@ object Planner {
             var restriction = Restriction()
             var kind = Kind.FLEXIBLE
             var minutes: Int
+            var ask = ""
+            val who = Rules.displayName(s.from)
 
             when (s.source) {
                 SourceType.CALENDAR -> {
                     kind = Kind.TIMED
                     minutes = if (s.start != null && s.end != null) ((s.end - s.start) / 60_000).toInt() else 0
                     reasons += if (s.allDay) "All-day event in ${s.calendarName}" else "Calendar: ${s.calendarName}"
+                    ask = when {
+                        s.response == "needsAction" -> (if (who.isNotBlank()) "$who invited you; " else "Invitation; ") + "reply yes or no"
+                        who.isNotBlank() -> "Meeting set by $who"
+                        else -> "Be at the meeting"
+                    }
                     when (s.response) {
                         "needsAction" -> reasons += "you haven't replied to the invitation"
                         "tentative" -> reasons += "you replied maybe"
@@ -66,6 +73,14 @@ object Planner {
                             else -> ", read for progress"
                         }
                         level = if (mine.isNotEmpty()) Level.HIGH else Level.NORMAL
+                        ask = when {
+                            mine.isNotEmpty() -> "$kindWord ($who): you " + mine.first().let { l ->
+                                names.fold(l) { acc, n -> acc.replace(Regex("^\\s*" + Regex.escape(n.trim()) + "\\s*(will|to|should|:|-)?\\s*", RegexOption.IGNORE_CASE), "") }
+                            }.take(80)
+                            lines.isNotEmpty() -> "$kindWord ($who): check ${lines.size} action item${if (lines.size > 1) "s" else ""}"
+                            summary -> "$who sent meeting notes; check for your part"
+                            else -> "$who reports progress; read for status"
+                        }
                         val focus = (mine.ifEmpty { lines }).joinToString("\n")
                         Rules.deadline(focus)?.let { restriction = restriction.copy(notAfter = it); level = Level.HIGH }
                         if (restriction.notAfter == null) restriction = restriction.copy(anyTime = true)
@@ -81,6 +96,12 @@ object Planner {
                             request -> ", asks for an action"
                             else -> ""
                         }
+                        val wants = Rules.requestSentence(s.text) ?: Rules.requestSentence(s.title)
+                        ask = (if (who.isNotBlank()) "$who: " else "") + (wants ?: when {
+                            dl != null -> "needs a reply by ${fmt(dl)}"
+                            needToday -> "needs a reply today"
+                            else -> "waiting for your reply"
+                        })
                         if (dl != null) {
                             restriction = restriction.copy(notAfter = dl); level = Level.HIGH
                         } else if (needToday) level = Level.HIGH
@@ -106,10 +127,17 @@ object Planner {
                         }
                         else -> reasons += "Task due today in ${s.listName}"
                     }
+                    ask = when {
+                        s.text.contains("created from an email") -> "Your to-do from an email"
+                        restriction.overdue -> "Your task, overdue"
+                        due == today -> "Your task, due today"
+                        else -> "Your open task"
+                    } + if (s.listName.isNotBlank()) " (${s.listName})" else ""
                 }
                 SourceType.KEEP -> {
                     minutes = settings.minutesNote
                     reasons += "Keep note" + if (s.listName.isNotBlank()) ": ${s.listName}" else ""
+                    ask = "Your Keep note"
                     Rules.deadline(all)?.let { restriction = restriction.copy(notAfter = it) }
                     Rules.notBefore(all)?.let { restriction = restriction.copy(notBefore = it) }
                     if (restriction.notAfter == null && restriction.notBefore == null) restriction = restriction.copy(anyTime = true)
@@ -117,6 +145,7 @@ object Planner {
                 SourceType.LOCAL_NOTES -> {
                     minutes = settings.minutesNote
                     reasons += "Your note"
+                    ask = "Your own note"
                     if (s.start != null && s.end != null) {
                         kind = Kind.TIMED
                         minutes = ((s.end - s.start) / 60_000).toInt()
@@ -158,6 +187,7 @@ object Planner {
                 link = s.link,
                 from = s.from,
                 matchKey = key,
+                ask = ask,
             )
         }
         return out
@@ -325,16 +355,15 @@ object Planner {
 
         open.filter { it.kind == Kind.TIMED && !it.allDay && it.start != null && (it.end ?: it.start) > now }
             .minByOrNull { it.start!! }
-            ?.let { out += "Next: ${short(it.title)} at ${clockOf(it.start!!)}" to it.id }
+            ?.let { out += "Next at ${clockOf(it.start!!)}: ${short(it.ask.ifBlank { "meeting" })}" to it.id }
 
         val overdue = open.filter { it.restriction.overdue }
-        if (overdue.isNotEmpty()) out += ("Overdue: " + overdue.take(2).joinToString("; ") { short(it.title, 40) } +
-            if (overdue.size > 2) " (+${overdue.size - 2})" else "") to overdue.first().id
+        if (overdue.isNotEmpty()) out += "${overdue.size} overdue task${if (overdue.size > 1) "s" else ""} waiting on you" to overdue.first().id
 
         val updates = all.filter { it.reason.startsWith("Meeting summary") || it.reason.startsWith("Status update") }
         updates.firstOrNull()?.let { u ->
             val detail = u.reason.substringAfter(": ", "").takeIf { it.isNotBlank() && u.reason.contains("action item") }
-            out += ("Latest update: ${short(u.title, 45)}" + (detail?.let { " → ${short(it, 70)}" } ?: "")) to u.id
+            out += "Latest update: ${short(u.ask.ifBlank { detail ?: "new summary" }, 90)}" to u.id
         }
 
         val emails = open.filter { it.source == SourceType.GMAIL && it !in updates }
