@@ -1,12 +1,12 @@
-# Orgnaizer mock-up
+# Orgnaizer
 
-Clickable Android mock-up of the Orgnaizer daily planner. It uses sample data only:
-no permissions, no network, no real accounts.
+Daily planner that reads your calendar, email, tasks and notes (read-only, on-device,
+rule-based) and builds a plan for today.
 
-Screens: app lock, Today (daily brief with timed and flexible action items, importance
-symbols and colours, auto-done meetings, ongoing projects, Not today), Sources (source
-picker; Keep only for Workspace accounts), Settings (importance categories, quiet hours,
-privacy, English/Hebrew).
+- `shared/` Kotlin Multiplatform: planner, rules, Google connectors (Ktor), Compose UI.
+- `androidApp/` Android app: Google sign-in, encrypted storage, app lock, read aloud, morning sync.
+- `desktopApp/` Windows / Mac / Linux preview (in-app notes only for now).
+- iPhone: shared code compiles; app shell in `shared/src/iosMain` (needs Xcode and an Apple developer account).
 
-Build: `./gradlew assembleRelease` (APK in `app/build/outputs/apk/release/`), or download
-the APK from the latest "Build APK" GitHub Actions run.
+Setup for Google access: [docs/GOOGLE_SETUP.md](docs/GOOGLE_SETUP.md).
+Builds: every push to `main` or `v1` publishes a GitHub release with the APK and Windows installer.
