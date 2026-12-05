@@ -40,24 +40,50 @@ object Planner {
                     kind = Kind.TIMED
                     minutes = if (s.start != null && s.end != null) ((s.end - s.start) / 60_000).toInt() else 0
                     reasons += if (s.allDay) "All-day event in ${s.calendarName}" else "Calendar: ${s.calendarName}"
+                    when (s.response) {
+                        "needsAction" -> reasons += "you haven't replied to the invitation"
+                        "tentative" -> reasons += "you replied maybe"
+                    }
                 }
                 SourceType.GMAIL -> {
-                    if (Rules.isIgnoredSender(s.from) || s.isNewsletter) continue
-                    val request = Rules.looksLikeRequest(all)
-                    val dl = Rules.deadline(all)
-                    val needToday = Rules.containsAny(all, Rules.todayWords)
-                    if (!request && !vip && dl == null && !needToday) continue
+                    val summary = !s.isNewsletter && Rules.isMeetingSummary(s.title, s.text)
+                    val status = !summary && !s.isNewsletter && Rules.isStatusUpdate(s.title)
                     minutes = settings.minutesEmail
-                    reasons += "Email from ${Rules.displayName(s.from)}" + when {
-                        dl != null -> ", asks by ${fmt(dl)}"
-                        needToday -> ", needed today"
-                        request -> ", asks for an action"
-                        else -> ""
+                    if (summary || status) {
+                        // Meeting summaries and status reports: look for the action items, and for yours.
+                        val lines = Rules.actionLines(s.text)
+                        val names = settings.myNames.filter { it.trim().length >= 2 }
+                        val mine = lines.filter { l -> names.any { Rules.containsAny(l, listOf(it.trim())) } }
+                        val kindWord = if (summary) "Meeting summary" else "Status update"
+                        reasons += "$kindWord from ${Rules.displayName(s.from)}" + when {
+                            mine.isNotEmpty() -> ", ${mine.size} action item${if (mine.size > 1) "s" else ""} for you: " +
+                                mine.take(2).joinToString("; ")
+                            lines.isNotEmpty() -> ", ${lines.size} action item${if (lines.size > 1) "s" else ""}: " +
+                                lines.take(2).joinToString("; ")
+                            summary -> ", check for your action items"
+                            else -> ", read for progress"
+                        }
+                        level = if (mine.isNotEmpty()) Level.HIGH else Level.NORMAL
+                        val focus = (mine.ifEmpty { lines }).joinToString("\n")
+                        Rules.deadline(focus)?.let { restriction = restriction.copy(notAfter = it); level = Level.HIGH }
+                        if (restriction.notAfter == null) restriction = restriction.copy(anyTime = true)
+                    } else {
+                        if (Rules.isIgnoredSender(s.from) || s.isNewsletter) continue
+                        val request = Rules.looksLikeRequest(all)
+                        val dl = Rules.deadline(all)
+                        val needToday = Rules.containsAny(all, Rules.todayWords)
+                        if (!request && !vip && dl == null && !needToday) continue
+                        reasons += "Email from ${Rules.displayName(s.from)}" + when {
+                            dl != null -> ", asks by ${fmt(dl)}"
+                            needToday -> ", needed today"
+                            request -> ", asks for an action"
+                            else -> ""
+                        }
+                        if (dl != null) {
+                            restriction = restriction.copy(notAfter = dl); level = Level.HIGH
+                        } else if (needToday) level = Level.HIGH
+                        Rules.notBefore(all)?.let { restriction = restriction.copy(notBefore = it) }
                     }
-                    if (dl != null) {
-                        restriction = restriction.copy(notAfter = dl); level = Level.HIGH
-                    } else if (needToday) level = Level.HIGH
-                    Rules.notBefore(all)?.let { restriction = restriction.copy(notBefore = it) }
                 }
                 SourceType.TASKS -> {
                     minutes = settings.minutesTask

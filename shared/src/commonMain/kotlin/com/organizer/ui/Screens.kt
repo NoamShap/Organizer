@@ -217,6 +217,7 @@ fun SettingsScreen(model: AppModel, app: AppState, t: (String) -> String) {
     var quietTo by remember { mutableStateOf(fmt(app.settings.quietEnd)) }
     var vip by remember { mutableStateOf(app.settings.vipPeople.joinToString(", ")) }
     var morning by remember { mutableStateOf(fmt(app.morningMinute)) }
+    var names by remember { mutableStateOf(app.settings.myNames.joinToString(", ")) }
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         item {
@@ -257,6 +258,21 @@ fun SettingsScreen(model: AppModel, app: AppState, t: (String) -> String) {
             OutlinedButton(onClick = { creatingProject = true }) { Text("+ " + t("add_project")) }
             HorizontalDivider(Modifier.padding(top = 12.dp))
 
+            SectionTitle(t("email_period"))
+            Text(t("email_period_hint"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(1, 2, 3, 7, 14, 30).forEach { d ->
+                    FilterChip(
+                        selected = app.settings.emailDays == d,
+                        onClick = { model.setSettings(app.settings.copy(emailDays = d)); model.sync() },
+                        label = { Text(if (d == 1) t("day1") else "$d ${t("days")}") },
+                    )
+                }
+            }
+            OutlinedTextField(names, { names = it }, label = { Text(t("my_names")) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+            Text(t("my_names_hint"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            HorizontalDivider(Modifier.padding(top = 12.dp))
+
             SectionTitle(t("quiet"))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(quietFrom, { quietFrom = it }, label = { Text(t("from")) }, singleLine = true, modifier = Modifier.weight(1f))
@@ -267,7 +283,7 @@ fun SettingsScreen(model: AppModel, app: AppState, t: (String) -> String) {
             Button(onClick = {
                 val qs = parseHm(quietFrom); val qe = parseHm(quietTo)
                 model.setSettings(app.settings.copy(
-                    quietStart = qs ?: app.settings.quietStart, quietEnd = qe ?: app.settings.quietEnd, vipPeople = csv(vip)))
+                    quietStart = qs ?: app.settings.quietStart, quietEnd = qe ?: app.settings.quietEnd, vipPeople = csv(vip), myNames = csv(names)))
                 parseHm(morning)?.let { model.setMorningMinute(it) }
             }, modifier = Modifier.padding(top = 8.dp)) { Text(t("save")) }
             HorizontalDivider(Modifier.padding(top = 12.dp))

@@ -50,6 +50,8 @@ data class SourceItem(
     val notAfter: Int? = null,
     val userLevel: Level? = null,
     val receivedAt: Long? = null,
+    /** Calendar: your answer to the invitation (accepted, tentative, needsAction), if any. */
+    val response: String = "",
 )
 
 /** A time restriction for flexible items, in minutes from local midnight. */
@@ -136,6 +138,10 @@ data class PlannerSettings(
     val minutesNote: Int = 15,
     val vipPeople: List<String> = emptyList(),
     val maxUndatedTasks: Int = 8,
+    /** How many days back to review email. */
+    val emailDays: Int = 2,
+    /** Names you are called by in meeting notes, to spot action items assigned to you. */
+    val myNames: List<String> = emptyList(),
 )
 
 val DEFAULT_CATEGORIES = listOf(

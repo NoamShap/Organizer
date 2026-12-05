@@ -252,14 +252,16 @@ class AppModel(
                 val use = if (selected == null) calendars.filter { it.selectedInGoogle || it.primary } else calendars.filter { it.id in selected }
                 google.events(token, use, today, zone)
             }
-            fetch(SourceType.GMAIL) { google.gmail(token, account?.email ?: app.accountEmail ?: "0") }
+            fetch(SourceType.GMAIL) { google.gmail(token, account?.email ?: app.accountEmail ?: "0", app.settings.emailDays) }
             fetch(SourceType.TASKS) { google.tasks(token) }
             if (workspace) fetch(SourceType.KEEP) { google.keep(token) }
 
             // Rules run here; the email and note text in `items` is dropped after this point.
             val allForProjects = items + localNoteItems(app, today)
             val projects = Projects.detect(allForProjects, app.projects, today.toString(), today.toEpochDays())
-            val actions = Planner.extract(items, app.categories, app.settings, today, projects)
+            val email = account?.email ?: app.accountEmail
+            val names = app.settings.myNames + (email?.substringBefore('@')?.split('.', '_', '-')?.filter { it.length >= 3 } ?: emptyList())
+            val actions = Planner.extract(items, app.categories, app.settings.copy(myNames = names), today, projects)
             val keepOld = _state.value.app.cachedItems.filter { a ->
                 a.source in errors.keys && _state.value.app.cachedDate == today.toString()
             }

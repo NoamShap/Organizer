@@ -83,51 +83,85 @@ class GoogleClient(private val http: HttpClient) {
 
     // ---------------- Gmail ----------------
 
-    /** Inbox messages from the last [days] days, metadata and snippet only (no full bodies). */
-    suspend fun gmail(token: String, email: String, days: Int = 2, max: Int = 40): List<SourceItem> = coroutineScope {
-        val list = getJson(
+    /**
+     * Inbox messages from the last [days] days: metadata and snippet only, except meeting summaries and
+     * status reports, whose text is read so their action items can be found. Summaries you sent yourself
+     * are included too. Message text stays in memory and is dropped after the rules run.
+     */
+    suspend fun gmail(token: String, email: String, days: Int = 2): List<SourceItem> = coroutineScope {
+        val d = days.coerceIn(1, 30)
+        val max = (20 + d * 15).coerceAtMost(200)
+        suspend fun ids(q: String, limit: Int) = getJson(
             "https://gmail.googleapis.com/gmail/v1/users/me/messages", token,
+            listOf("q" to q, "maxResults" to limit.toString()),
+        )["messages"].arr().mapNotNull { it.obj().str("id") }
+        val inbox = ids("in:inbox newer_than:${d}d -category:promotions -category:social -from:me", max)
+        val mine = ids(
+            "from:me newer_than:${d}d {subject:summary subject:notes subject:minutes subject:recap subject:status " +
+                "subject:סיכום subject:סטטוס subject:פרוטוקול}", 20,
+        )
+        (inbox + mine).distinct().chunked(5).flatMap { chunk ->
+            chunk.map { id -> async { message(token, email, id) } }.awaitAll()
+        }
+    }
+
+    private suspend fun message(token: String, email: String, id: String): SourceItem {
+        val m = getJson(
+            "https://gmail.googleapis.com/gmail/v1/users/me/messages/$id", token,
             listOf(
-                "q" to "in:inbox newer_than:${days}d -category:promotions -category:social -from:me",
-                "maxResults" to max.toString(),
+                "format" to "metadata",
+                "metadataHeaders" to "Subject",
+                "metadataHeaders" to "From",
+                "metadataHeaders" to "List-Unsubscribe",
             ),
         )
-        val ids = list["messages"].arr().mapNotNull { it.obj().str("id") }
-        ids.chunked(5).flatMap { chunk ->
-            chunk.map { id ->
-                async {
-                    val m = getJson(
-                        "https://gmail.googleapis.com/gmail/v1/users/me/messages/$id", token,
-                        listOf(
-                            "format" to "metadata",
-                            "metadataHeaders" to "Subject",
-                            "metadataHeaders" to "From",
-                            "metadataHeaders" to "List-Unsubscribe",
-                        ),
-                    )
-                    val headers = m["payload"].obj()?.get("headers").arr().mapNotNull { h ->
-                        val o = h.obj()
-                        val n = o.str("name"); val v = o.str("value")
-                        if (n != null && v != null) n.lowercase() to v else null
-                    }.toMap()
-                    val labels = m["labelIds"].arr().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-                    val subject = headers["subject"] ?: "(no subject)"
-                    val threadId = m.str("threadId") ?: id
-                    SourceItem(
-                        id = "gmail:$id",
-                        source = SourceType.GMAIL,
-                        title = subject,
-                        text = m.str("snippet") ?: "",
-                        from = headers["from"] ?: "",
-                        link = "https://mail.google.com/mail/u/$email/#all/$threadId",
-                        threadKey = Rules.subjectKey(subject),
-                        isNewsletter = headers.containsKey("list-unsubscribe"),
-                        isUnread = "UNREAD" in labels,
-                        receivedAt = m.str("internalDate")?.toLongOrNull(),
-                    )
-                }
-            }.awaitAll()
+        val headers = m["payload"].obj()?.get("headers").arr().mapNotNull { h ->
+            val o = h.obj()
+            val n = o.str("name"); val v = o.str("value")
+            if (n != null && v != null) n.lowercase() to v else null
+        }.toMap()
+        val labels = m["labelIds"].arr().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+        val subject = headers["subject"] ?: "(no subject)"
+        val snippet = m.str("snippet") ?: ""
+        val newsletter = headers.containsKey("list-unsubscribe")
+        val threadId = m.str("threadId") ?: id
+        var text = snippet
+        if (!newsletter && (Rules.isMeetingSummary(subject, snippet) || Rules.isStatusUpdate(subject))) {
+            text = runCatching { body(token, id) }.getOrNull()?.takeIf { it.isNotBlank() }?.take(8000) ?: snippet
         }
+        return SourceItem(
+            id = "gmail:$id",
+            source = SourceType.GMAIL,
+            title = subject,
+            text = text,
+            from = headers["from"] ?: "",
+            link = "https://mail.google.com/mail/u/$email/#all/$threadId",
+            threadKey = Rules.subjectKey(subject),
+            isNewsletter = newsletter,
+            isUnread = "UNREAD" in labels,
+            receivedAt = m.str("internalDate")?.toLongOrNull(),
+        )
+    }
+
+    /** Plain text of a message: its text/plain part, or its HTML part with the tags removed. */
+    private suspend fun body(token: String, id: String): String {
+        val m = getJson(
+            "https://gmail.googleapis.com/gmail/v1/users/me/messages/$id", token, listOf("format" to "full"),
+        )
+        var plain: String? = null
+        var html: String? = null
+        fun walk(part: JsonObject?) {
+            if (part == null) return
+            val mime = part.str("mimeType") ?: ""
+            val data = part["body"].obj().str("data")
+            if (data != null) {
+                if (mime == "text/plain" && plain == null) plain = decodeBase64Url(data)
+                if (mime == "text/html" && html == null) html = decodeBase64Url(data)
+            }
+            part["parts"].arr().forEach { walk(it.obj()) }
+        }
+        walk(m["payload"].obj())
+        return plain ?: html?.let(::htmlToText) ?: ""
     }
 
     // ---------------- Calendar ----------------
@@ -177,6 +211,8 @@ class GoogleClient(private val http: HttpClient) {
                     start = start, end = end, allDay = allDay,
                     link = ev.str("htmlLink"),
                     calendarName = cal.name,
+                    response = ev["attendees"].arr().firstOrNull { it.obj().bool("self") == true }
+                        .obj().str("responseStatus") ?: "",
                 )
             }
         }
@@ -259,3 +295,19 @@ class GoogleClient(private val http: HttpClient) {
         }
     }
 }
+
+@OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+internal fun decodeBase64Url(data: String): String =
+    kotlin.io.encoding.Base64.UrlSafe
+        .withPadding(kotlin.io.encoding.Base64.PaddingOption.PRESENT_OPTIONAL)
+        .decode(data.trim())
+        .decodeToString()
+
+internal fun htmlToText(html: String): String = html
+    .replace(Regex("(?is)<(script|style)[^>]*>.*?</\\1>"), "")
+    .replace(Regex("(?i)<br\\s*/?>|</(p|div|li|tr|h[1-6])>"), "\n")
+    .replace(Regex("(?i)<li[^>]*>"), "- ")
+    .replace(Regex("<[^>]+>"), "")
+    .replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+    .replace("&quot;", "\"").replace("&#39;", "'")
+    .lines().joinToString("\n") { it.trim() }
