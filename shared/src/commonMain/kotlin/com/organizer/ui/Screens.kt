@@ -208,7 +208,7 @@ fun NoteDialog(model: AppModel, t: (String) -> String, onClose: () -> Unit) {
 }
 
 @Composable
-fun SettingsScreen(model: AppModel, app: AppState, t: (String) -> String) {
+fun SettingsScreen(model: AppModel, app: AppState, t: (String) -> String, about: @Composable () -> Unit = {}) {
     var editing by remember { mutableStateOf<ImportanceCategory?>(null) }
     var creating by remember { mutableStateOf(false) }
     var editingProject by remember { mutableStateOf<ProjectDef?>(null) }
@@ -320,6 +320,8 @@ fun SettingsScreen(model: AppModel, app: AppState, t: (String) -> String) {
                 FilterChip(selected = app.language == LanguageMode.ENGLISH, onClick = { model.setLanguage(LanguageMode.ENGLISH) }, label = { Text("English") })
                 FilterChip(selected = app.language == LanguageMode.HEBREW, onClick = { model.setLanguage(LanguageMode.HEBREW) }, label = { Text("עברית") })
             }
+            HorizontalDivider(Modifier.padding(top = 12.dp))
+            about()
             Spacer(Modifier.height(32.dp))
         }
     }

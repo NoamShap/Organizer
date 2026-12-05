@@ -125,7 +125,10 @@ fun clock(ms: Long, zone: TimeZone): String =
 
 /** Root UI shared by all platforms. [locked]/[onUnlock] come from the platform's app lock. */
 @Composable
-fun OrganizerApp(model: AppModel, locked: Boolean, onUnlock: () -> Unit) {
+fun OrganizerApp(
+    model: AppModel, locked: Boolean, onUnlock: () -> Unit,
+    version: String = "", logo: (@Composable (Modifier) -> Unit)? = null,
+) {
     val ui by model.state.collectAsState()
     val hebrew = model.hebrew
     val t: (String) -> String = { Strings.get(it, hebrew) }
@@ -159,10 +162,10 @@ fun OrganizerApp(model: AppModel, locked: Boolean, onUnlock: () -> Unit) {
                     if (ui.loadingEmail) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     Box(Modifier.padding(padding).fillMaxSize()) {
                         when (tab) {
-                            0 -> TodayScreen(model, ui.brief, ui.syncing, ui.app.lastSync, ui.app.sourceErrors.keys.map { it.name.lowercase() }, t, hebrew, ui.app.groupByProject, ui.app.collapsedProjects)
+                            0 -> TodayScreen(model, ui.brief, ui.syncing, ui.app.lastSync, ui.app.sourceErrors.keys.map { it.name.lowercase() }, t, hebrew, ui.app.groupByProject, ui.app.collapsedProjects, brand = { AppBrand(logo, version) })
                             1 -> SourcesScreen(model, ui, t)
                             2 -> NotesScreen(model, ui.app.localNotes, t)
-                            else -> SettingsScreen(model, ui.app, t)
+                            else -> SettingsScreen(model, ui.app, t, about = { AboutCard(logo, version, t) })
                         }
                     }
                 }
@@ -215,6 +218,7 @@ fun SectionTitle(text: String) {
 fun TodayScreen(
     model: AppModel, brief: DailyBrief?, syncing: Boolean, lastSync: Long?, failed: List<String>,
     t: (String) -> String, hebrew: Boolean, byProject: Boolean = true, collapsed: Set<String> = emptySet(),
+    brand: @Composable () -> Unit = {},
 ) {
     var reading by remember { mutableStateOf(false) }
     val drag = remember { DragState() }
@@ -222,7 +226,8 @@ fun TodayScreen(
     val zone = model.zone
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         item {
-            Column(Modifier.padding(top = 16.dp)) {
+            Column(Modifier.padding(top = 12.dp)) {
+                brand()
                 Text(brief?.date ?: "", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 if (brief != null) {
                     val done = (brief.timed + brief.flexible).count { it.status != Status.OPEN }
@@ -651,4 +656,28 @@ fun MoveDialog(model: AppModel, a: com.organizer.core.ActionItem, t: (String) ->
         },
         dismissButton = { TextButton(onClick = onClose) { Text(t("cancel")) } },
     )
+}
+
+/** Small brand row at the top of Today: company logo, app name and version. */
+@Composable
+fun AppBrand(logo: (@Composable (Modifier) -> Unit)?, version: String) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        logo?.invoke(Modifier.height(30.dp))
+        Spacer(Modifier.width(10.dp))
+        Text("Organizer", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        if (version.isNotBlank()) Text("  v$version", style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** About section for Settings: full logo, app name, version. */
+@Composable
+fun AboutCard(logo: (@Composable (Modifier) -> Unit)?, version: String, t: (String) -> String) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        logo?.invoke(Modifier.height(72.dp))
+        Text("Organizer", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+        Text("${t("version")} ${version.ifBlank { "dev" }}", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Smart Solutions", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }

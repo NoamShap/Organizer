@@ -53,8 +53,17 @@ class MainActivity : FragmentActivity() {
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
 
+        val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
         setContent {
-            OrganizerApp(app.model, locked = locked.value, onUnlock = { unlock() })
+            OrganizerApp(
+                app.model, locked = locked.value, onUnlock = { unlock() },
+                version = version,
+                logo = { m ->
+                    androidx.compose.foundation.Image(
+                        androidx.compose.ui.res.painterResource(R.drawable.smart_logo), "Smart Solutions", m,
+                    )
+                },
+            )
         }
         if (savedInstanceState == null) lifecycleScope.launch {
             app.model.loadNow()
