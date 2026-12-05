@@ -1,0 +1,320 @@
+package com.orgnaizer.data
+
+import com.orgnaizer.core.ActionItem
+import com.orgnaizer.core.DEFAULT_CATEGORIES
+import com.orgnaizer.core.DailyBrief
+import com.orgnaizer.core.ImportanceCategory
+import com.orgnaizer.core.Level
+import com.orgnaizer.core.Planner
+import com.orgnaizer.core.PlannerSettings
+import com.orgnaizer.core.SourceItem
+import com.orgnaizer.core.SourceType
+import com.orgnaizer.core.Status
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.datetime.Clock
+import kotlinx.datetime.Instant
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
+import kotlinx.datetime.toLocalDateTime
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/** Platform services. Each platform (Android, desktop, iOS) provides its own implementation. */
+interface Platform {
+    /** OAuth access token for [scopes]; null if the user must sign in. [interactive] may show UI. */
+    suspend fun accessToken(scopes: List<String>, interactive: Boolean): String?
+    /** Revokes Google access and forgets the account on this device. */
+    suspend fun signOut(token: String?)
+    /** Encrypted storage of the app state (encryption key held by the OS key store). */
+    suspend fun loadState(): ByteArray?
+    suspend fun saveState(bytes: ByteArray)
+    suspend fun clearState()
+    fun speak(text: String, hebrew: Boolean)
+    fun stopSpeaking()
+    fun openLink(url: String)
+    fun systemLanguageIsHebrew(): Boolean
+    fun setScreenSecure(secure: Boolean)
+    fun scheduleMorningSync(minuteOfDay: Int)
+    val supportsGoogle: Boolean
+    val platformName: String
+}
+
+@Serializable
+enum class LanguageMode { SYSTEM, ENGLISH, HEBREW }
+
+@Serializable
+data class LocalNote(
+    val id: String,
+    val text: String,
+    val level: Level? = null,
+    /** Fixed time (makes it a timed item), minutes from midnight. */
+    val fixedStart: Int? = null,
+    val fixedEnd: Int? = null,
+    val notBefore: Int? = null,
+    val notAfter: Int? = null,
+    /** ISO date the fixed time applies to; null = every day until done. */
+    val date: String? = null,
+)
+
+@Serializable
+data class AppState(
+    val accountEmail: String? = null,
+    val isWorkspace: Boolean = false,
+    val enabledSources: Set<SourceType> = setOf(SourceType.GMAIL, SourceType.CALENDAR, SourceType.TASKS, SourceType.LOCAL_NOTES),
+    /** null = use the calendars selected in Google Calendar. */
+    val selectedCalendarIds: Set<String>? = null,
+    val settings: PlannerSettings = PlannerSettings(),
+    val categories: List<ImportanceCategory> = DEFAULT_CATEGORIES,
+    val language: LanguageMode = LanguageMode.SYSTEM,
+    val appLock: Boolean = true,
+    val blockScreenshots: Boolean = true,
+    val morningMinute: Int = 7 * 60,
+    val localNotes: List<LocalNote> = emptyList(),
+    val statuses: Map<String, Status> = emptyMap(),
+    val statusDays: Map<String, String> = emptyMap(),
+    val levelOverrides: Map<String, Level> = emptyMap(),
+    /** Planned items from Google sources only (titles, links, times; no email text). */
+    val cachedItems: List<ActionItem> = emptyList(),
+    val cachedDate: String? = null,
+    val lastSync: Long? = null,
+    val sourceErrors: Map<SourceType, String> = emptyMap(),
+    val onboarded: Boolean = false,
+)
+
+data class UiState(
+    val app: AppState = AppState(),
+    val brief: DailyBrief? = null,
+    val syncing: Boolean = false,
+    val calendars: List<CalendarInfo> = emptyList(),
+    val message: String? = null,
+    val loaded: Boolean = false,
+)
+
+/** Shared app logic: state, sync, planning, persistence. UI observes [state]. */
+class AppModel(
+    private val platform: Platform,
+    private val google: GoogleClient,
+    private val scope: CoroutineScope,
+    private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+) {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val mutex = Mutex()
+    private val _state = MutableStateFlow(UiState())
+    val state: StateFlow<UiState> = _state.asStateFlow()
+    val zone: TimeZone get() = TimeZone.currentSystemDefault()
+
+    val hebrew: Boolean
+        get() = when (_state.value.app.language) {
+            LanguageMode.HEBREW -> true
+            LanguageMode.ENGLISH -> false
+            LanguageMode.SYSTEM -> platform.systemLanguageIsHebrew()
+        }
+
+    fun load() = scope.launch { loadNow() }
+
+    /** Loads the encrypted state once; later calls do nothing. */
+    suspend fun loadNow() = mutex.withLock {
+        if (_state.value.loaded) return@withLock
+        val app = runCatching { platform.loadState()?.let { json.decodeFromString(AppState.serializer(), it.decodeToString()) } }
+            .getOrNull() ?: AppState()
+        _state.value = UiState(app = prune(app), loaded = true)
+        platform.setScreenSecure(app.blockScreenshots)
+        replan()
+    }
+
+    private fun today(): LocalDate = Instant.fromEpochMilliseconds(clock()).toLocalDateTime(zone).date
+
+    /** Drops statuses older than 14 days so local state stays small. */
+    private fun prune(app: AppState): AppState {
+        val cutoff = today().toEpochDays() - 14
+        val keep = app.statusDays.filterValues { runCatching { LocalDate.parse(it).toEpochDays() >= cutoff }.getOrDefault(false) }
+        return app.copy(statuses = app.statuses.filterKeys { it in keep }, statusDays = keep)
+    }
+
+    private suspend fun persist() {
+        platform.saveState(json.encodeToString(AppState.serializer(), _state.value.app).encodeToByteArray())
+    }
+
+    private fun update(block: (AppState) -> AppState) {
+        _state.value = _state.value.copy(app = block(_state.value.app))
+        replan()
+        scope.launch { mutex.withLock { persist() } }
+    }
+
+    /** Recomputes the brief from cached Google items plus local notes. Works offline. */
+    fun replan() {
+        val app = _state.value.app
+        val today = today()
+        val google = if (app.cachedDate == today.toString()) app.cachedItems else emptyList()
+        val local = Planner.extract(localNoteItems(app, today), app.categories, app.settings, today)
+        val brief = Planner.plan(google + local, app.statuses, app.levelOverrides, app.settings, clock(), zone)
+        _state.value = _state.value.copy(brief = brief)
+    }
+
+    private fun localNoteItems(app: AppState, today: LocalDate): List<SourceItem> {
+        if (SourceType.LOCAL_NOTES !in app.enabledSources) return emptyList()
+        return app.localNotes.filter { it.date == null || it.date == today.toString() }.map { n ->
+            fun at(min: Int) = LocalDateTime(today.year, today.month, today.dayOfMonth, min / 60, min % 60).toInstant(zone).toEpochMilliseconds()
+            SourceItem(
+                id = "note:${n.id}", source = SourceType.LOCAL_NOTES, title = n.text,
+                start = n.fixedStart?.let(::at), end = (n.fixedEnd ?: n.fixedStart?.plus(30))?.let(::at),
+                notBefore = n.notBefore, notAfter = n.notAfter, userLevel = n.level,
+            )
+        }
+    }
+
+    // ---------------- Google sync ----------------
+
+    private fun googleSources(app: AppState) = app.enabledSources.filter { it != SourceType.LOCAL_NOTES }.toSet()
+
+    /** Signs in (if needed) with the read-only scopes of the enabled sources. */
+    fun connect() = scope.launch { sync(interactive = true) }
+
+    fun sync(interactive: Boolean = false) = scope.launch { syncNow(interactive) }
+
+    suspend fun syncNow(interactive: Boolean): Boolean {
+        if (!platform.supportsGoogle) {
+            message("Google sign-in is not available on ${platform.platformName} yet."); return false
+        }
+        val app = _state.value.app
+        val sources = googleSources(app).let { s -> if (!app.isWorkspace) s - SourceType.KEEP else s }
+        if (sources.isEmpty()) { replan(); return true }
+        _state.value = _state.value.copy(syncing = true, message = null)
+        try {
+            val token = platform.accessToken(Scopes.forSources(sources + SourceType.LOCAL_NOTES), interactive)
+            if (token == null) {
+                message(if (interactive) "Sign-in was cancelled." else "Open Sources to connect your Google account.")
+                return false
+            }
+            val account = runCatching { google.account(token) }.getOrNull()
+            val workspace = account?.isWorkspace ?: app.isWorkspace
+            val today = today()
+            val items = mutableListOf<SourceItem>()
+            val errors = mutableMapOf<SourceType, String>()
+            var calendars = _state.value.calendars
+
+            suspend fun fetch(type: SourceType, block: suspend () -> List<SourceItem>) {
+                if (type !in sources) return
+                runCatching { items += block() }.onFailure { errors[type] = it.message ?: "failed" }
+            }
+            fetch(SourceType.CALENDAR) {
+                calendars = google.calendars(token)
+                val selected = app.selectedCalendarIds
+                val use = if (selected == null) calendars.filter { it.selectedInGoogle || it.primary } else calendars.filter { it.id in selected }
+                google.events(token, use, today, zone)
+            }
+            fetch(SourceType.GMAIL) { google.gmail(token, account?.email ?: app.accountEmail ?: "0") }
+            fetch(SourceType.TASKS) { google.tasks(token) }
+            if (workspace) fetch(SourceType.KEEP) { google.keep(token) }
+
+            // Rules run here; the email and note text in `items` is dropped after this point.
+            val actions = Planner.extract(items, app.categories, app.settings, today)
+            val keepOld = _state.value.app.cachedItems.filter { a ->
+                a.source in errors.keys && _state.value.app.cachedDate == today.toString()
+            }
+            _state.value = _state.value.copy(calendars = calendars)
+            update {
+                it.copy(
+                    accountEmail = account?.email ?: it.accountEmail,
+                    isWorkspace = workspace,
+                    cachedItems = actions + keepOld,
+                    cachedDate = today.toString(),
+                    lastSync = clock(),
+                    sourceErrors = errors,
+                    onboarded = true,
+                )
+            }
+            if (errors.isNotEmpty()) message("Some sources failed: " + errors.keys.joinToString { it.name.lowercase() })
+            return errors.isEmpty()
+        } catch (e: Exception) {
+            message("Sync failed: ${e.message}")
+            return false
+        } finally {
+            _state.value = _state.value.copy(syncing = false)
+        }
+    }
+
+    fun loadCalendars() = scope.launch {
+        val token = platform.accessToken(Scopes.forSources(setOf(SourceType.CALENDAR)), interactive = true) ?: return@launch
+        runCatching { google.calendars(token) }.onSuccess { _state.value = _state.value.copy(calendars = it) }
+            .onFailure { message("Could not load calendars: ${it.message}") }
+    }
+
+    fun disconnect() = scope.launch {
+        val token = runCatching { platform.accessToken(listOf(Scopes.EMAIL), interactive = false) }.getOrNull()
+        runCatching { platform.signOut(token) }
+        update {
+            it.copy(accountEmail = null, isWorkspace = false, cachedItems = emptyList(), cachedDate = null,
+                lastSync = null, sourceErrors = emptyMap(), selectedCalendarIds = null)
+        }
+        _state.value = _state.value.copy(calendars = emptyList())
+        message("Disconnected. Google data deleted from this device.")
+    }
+
+    fun deleteAllData() = scope.launch {
+        val token = runCatching { platform.accessToken(listOf(Scopes.EMAIL), interactive = false) }.getOrNull()
+        runCatching { platform.signOut(token) }
+        platform.clearState()
+        _state.value = UiState(app = AppState(), loaded = true)
+        replan()
+        message("All local data deleted.")
+    }
+
+    // ---------------- User actions ----------------
+
+    fun setDone(id: String, done: Boolean, autoDone: Boolean = false) = update {
+        val st = if (done) Status.DONE else Status.OPEN
+        // Reopening an auto-done meeting stores OPEN; unchecking a normal item just clears it.
+        val statuses = if (!done && !autoDone) it.statuses - id else it.statuses + (id to st)
+        it.copy(statuses = statuses, statusDays = it.statusDays + (id to today().toString()))
+    }
+
+    fun cycleLevel(id: String, current: Level) = update { it.copy(levelOverrides = it.levelOverrides + (id to current.next())) }
+
+    fun setSource(type: SourceType, on: Boolean) {
+        update { it.copy(enabledSources = if (on) it.enabledSources + type else it.enabledSources - type) }
+        if (on && type != SourceType.LOCAL_NOTES && _state.value.app.accountEmail != null) sync(interactive = true)
+    }
+
+    fun setCalendarSelected(id: String, on: Boolean) = update {
+        val base = it.selectedCalendarIds ?: _state.value.calendars.filter { c -> c.selectedInGoogle || c.primary }.map { c -> c.id }.toSet()
+        it.copy(selectedCalendarIds = if (on) base + id else base - id)
+    }
+
+    fun addNote(note: LocalNote) = update { it.copy(localNotes = it.localNotes + note) }
+    fun deleteNote(id: String) = update { it.copy(localNotes = it.localNotes.filterNot { n -> n.id == id }) }
+
+    fun saveCategory(old: ImportanceCategory?, new: ImportanceCategory) = update {
+        val list = if (old == null) it.categories + new else it.categories.map { c -> if (c == old) new else c }
+        it.copy(categories = list)
+    }
+    fun deleteCategory(c: ImportanceCategory) = update { it.copy(categories = it.categories - c) }
+
+    fun setSettings(s: PlannerSettings) = update { it.copy(settings = s) }
+    fun setLanguage(l: LanguageMode) = update { it.copy(language = l) }
+    fun setAppLock(on: Boolean) = update { it.copy(appLock = on) }
+    fun setBlockScreenshots(on: Boolean) {
+        platform.setScreenSecure(on); update { it.copy(blockScreenshots = on) }
+    }
+    fun setMorningMinute(m: Int) {
+        platform.scheduleMorningSync(m); update { it.copy(morningMinute = m) }
+    }
+    fun finishOnboarding() = update { it.copy(onboarded = true) }
+
+    fun readAloud() {
+        val b = _state.value.brief ?: return
+        platform.speak(Planner.spokenSummary(b, hebrew, zone), hebrew)
+    }
+    fun stopReading() = platform.stopSpeaking()
+    fun open(url: String) = platform.openLink(url)
+
+    fun message(m: String?) { _state.value = _state.value.copy(message = m) }
+}

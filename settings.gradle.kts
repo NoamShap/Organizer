@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "OrgnaizerMockup"
-include(":app")
+rootProject.name = "Orgnaizer"
+include(":shared", ":androidApp", ":desktopApp")
