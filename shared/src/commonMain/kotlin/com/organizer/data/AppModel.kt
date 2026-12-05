@@ -35,6 +35,8 @@ interface Platform {
     suspend fun accessToken(scopes: List<String>, interactive: Boolean): String?
     /** Revokes Google access and forgets the account on this device. */
     suspend fun signOut(token: String?)
+    /** Drops a cached access token that Google rejected, so the next request gets a fresh one. */
+    suspend fun forgetToken(token: String) {}
     /** Encrypted storage of the app state (encryption key held by the OS key store). */
     suspend fun loadState(): ByteArray?
     suspend fun saveState(bytes: ByteArray)
@@ -201,14 +203,39 @@ class AppModel(
         if (sources.isEmpty()) { replan(); return true }
         _state.value = _state.value.copy(syncing = true, message = null)
         try {
-            val token = platform.accessToken(Scopes.forSources(sources + SourceType.LOCAL_NOTES), interactive)
+            val scopes = Scopes.forSources(sources + SourceType.LOCAL_NOTES)
+            var tk = platform.accessToken(scopes, interactive)
+            // Google Play services can hand back a cached token that Google no longer accepts
+            // (for example after the OAuth client changed). Check it once, and on 401 fetch a fresh one.
+            var account: Account? = null
+            if (tk != null) {
+                val first = runCatching { google.account(tk) }
+                account = first.getOrNull()
+                if ((first.exceptionOrNull() as? GoogleApiException)?.code == 401) {
+                    platform.forgetToken(tk)
+                    tk = platform.accessToken(scopes, interactive)
+                    if (tk != null) {
+                        val second = runCatching { google.account(tk) }
+                        account = second.getOrNull()
+                        val err = second.exceptionOrNull() as? GoogleApiException
+                        if (err?.code == 401) {
+                            platform.forgetToken(tk)
+                            throw IllegalStateException(
+                                "Google rejected the sign-in (401: ${err.message}). Tap Disconnect, then Connect Google " +
+                                    "account again. If it repeats, check that the Android client in Google Cloud uses " +
+                                    "package com.organizer.app."
+                            )
+                        }
+                    }
+                }
+            }
+            val token = tk
             if (token == null) {
                 val m = if (interactive) "Sign-in did not return access." else "Open Sources to connect your Google account."
                 _state.value = _state.value.copy(lastError = m)
                 message(m)
                 return false
             }
-            val account = runCatching { google.account(token) }.getOrNull()
             val workspace = account?.isWorkspace ?: app.isWorkspace
             val today = today()
             val items = mutableListOf<SourceItem>()

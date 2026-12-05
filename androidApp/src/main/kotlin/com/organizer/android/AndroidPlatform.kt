@@ -83,6 +83,11 @@ class AndroidPlatform(private val context: Context, private val http: HttpClient
         else -> "Google sign-in failed (code $code): ${raw ?: "unknown error"}"
     }
 
+    override suspend fun forgetToken(token: String) = withContext(Dispatchers.IO) {
+        runCatching { com.google.android.gms.auth.GoogleAuthUtil.clearToken(context, token) }
+        Unit
+    }
+
     /** Remembers which account was used so later background syncs pick the same one. */
     fun rememberAccount(email: String?) {
         prefs.edit().apply { if (email == null) remove("email") else putString("email", email) }.apply()
