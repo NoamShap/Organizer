@@ -5,6 +5,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -22,3 +25,14 @@ jobs:
         with:
           name: orgnaizer-mockup-apk
           path: app/build/outputs/apk/release/*.apk
+      - name: Publish APK as a release
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/release/*.apk orgnaizer-mockup.apk
+          TAG="mockup-${{ github.run_number }}"
+          gh release create "$TAG" orgnaizer-mockup.apk \
+            --title "Orgnaizer mock-up build ${{ github.run_number }}" \
+            --notes "Clickable mock-up with sample data only. Install on Android by opening the APK." \
+            --latest
