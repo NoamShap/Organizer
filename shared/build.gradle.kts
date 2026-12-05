@@ -46,7 +46,7 @@ kotlin {
 }
 
 android {
-    namespace = "com.orgnaizer.shared"
+    namespace = "com.organizer.shared"
     compileSdk = 36
     defaultConfig { minSdk = 29 }
     compileOptions {

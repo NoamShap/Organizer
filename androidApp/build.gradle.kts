@@ -12,11 +12,11 @@ val signingProps = Properties().apply {
 }
 
 android {
-    namespace = "com.orgnaizer.android"
+    namespace = "com.organizer.android"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.orgnaizer.app"
+        applicationId = "com.organizer.app"
         minSdk = 29
         targetSdk = 36
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1) + 100

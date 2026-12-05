@@ -23,13 +23,13 @@ Google Auth Platform (or APIs & Services > OAuth consent screen):
 ## 4. Create the Android client
 Google Auth Platform > **Clients** > **Create client**:
 - Application type: **Android**
-- Package name: `com.orgnaizer.app`
+- Package name: `com.organizer.app`
 - SHA-1 certificate fingerprint: `DE:E0:14:09:4E:2B:6B:F2:45:1F:4D:CD:C3:CC:CC:B5:54:A5:66:BC`
 
 No client ID needs to be copied into the app.
 
 ## 5. Connect in the app
-Install `orgnaizer.apk`, open **Sources** > **Connect Google account**, pick your account, and
+Install `organizer.apk`, open **Sources** > **Connect Google account**, pick your account, and
 accept the read-only permissions. Google shows "Google hasn't verified this app": tap
 **Continue**. This is expected while the app is in testing mode.
 
