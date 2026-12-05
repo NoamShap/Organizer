@@ -84,6 +84,14 @@ val Level.color: Color
 
 fun Level.label(t: (String) -> String) = t(name.lowercase())
 
+fun sourceIcon(s: com.orgnaizer.core.SourceType): String = when (s) {
+    com.orgnaizer.core.SourceType.GMAIL -> "✉"
+    com.orgnaizer.core.SourceType.CALENDAR -> "📅"
+    com.orgnaizer.core.SourceType.TASKS -> "☑"
+    com.orgnaizer.core.SourceType.KEEP -> "📝"
+    com.orgnaizer.core.SourceType.LOCAL_NOTES -> "✎"
+}
+
 fun clock(ms: Long, zone: TimeZone): String =
     Instant.fromEpochMilliseconds(ms).toLocalDateTime(zone).let { fmt(it.hour * 60 + it.minute) }
 
@@ -230,10 +238,27 @@ fun TodayScreen(
         }
         if (brief != null && brief.projects.isNotEmpty()) item {
             SectionTitle(t("projects"))
+            val all = (brief.timed + brief.flexible).associateBy { it.item.id }
             brief.projects.forEach { p ->
-                Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.Top) {
-                    LevelBadge(p.level, 18); Spacer(Modifier.width(8.dp))
-                    Text("${p.name}: ${p.status}", style = MaterialTheme.typography.bodyMedium)
+                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = RoundedCornerShape(12.dp)) {
+                    Column(Modifier.padding(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            LevelBadge(p.level, 22); Spacer(Modifier.width(8.dp))
+                            Column {
+                                Text(p.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text(p.status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        p.openItems.mapNotNull { all[it] }.forEach { pi ->
+                            val when_ = when {
+                                pi.item.start != null && !pi.item.allDay -> clock(pi.item.start, zone)
+                                pi.slotStart != null -> "~" + fmt(pi.slotStart)
+                                else -> ""
+                            }
+                            Text("• ${sourceIcon(pi.item.source)} ${pi.item.title}" + if (when_.isNotEmpty()) "  ($when_)" else "",
+                                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 30.dp, top = 4.dp))
+                        }
+                    }
                 }
             }
         }
@@ -298,7 +323,8 @@ fun ItemRow(model: AppModel, p: PlannedItem, t: (String) -> String, zone: TimeZo
                 if (expanded) {
                     Spacer(Modifier.height(6.dp))
                     Text(a.reason, style = MaterialTheme.typography.bodySmall)
-                    Text(p.level.label(t) + (a.project?.let { " · $it" } ?: ""), style = MaterialTheme.typography.bodySmall)
+                    val projectName = model.state.value.app.projects.firstOrNull { it.id == a.project }?.name
+                    Text(p.level.label(t) + (projectName?.let { " · ${t("project")}: $it" } ?: ""), style = MaterialTheme.typography.bodySmall)
                     Row {
                         a.link?.let { link -> TextButton(onClick = { model.open(link) }) { Text(t("open")) } }
                         if (p.status == Status.AUTO_DONE) TextButton(onClick = { model.setDone(a.id, false, autoDone = true) }) { Text(t("reopen")) }

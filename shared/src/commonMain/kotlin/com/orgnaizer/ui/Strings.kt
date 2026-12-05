@@ -38,6 +38,9 @@ object Strings {
         "welcome" to "Welcome to Orgnaizer",
         "welcome_text" to "Orgnaizer reads your calendar, email, tasks and notes (read-only) and builds a plan for your day. Everything is processed on this phone.",
         "start" to "Get started", "skip" to "Skip for now",
+        "project" to "Project", "projects_edit" to "Long-term projects", "add_project" to "Add project",
+        "auto" to "detected", "hidden" to "Hidden", "since" to "since",
+        "projects_hint" to "Detected from recurring subjects in your email, tasks, calendar and notes. Edit to rename, set importance or add keywords.",
     )
     private val he = mapOf(
         "today" to "היום", "sources" to "מקורות", "notes" to "פתקים", "settings" to "הגדרות",
@@ -75,6 +78,9 @@ object Strings {
         "welcome" to "ברוך הבא ל-Orgnaizer",
         "welcome_text" to "Orgnaizer קורא את היומן, הדואר, המשימות והפתקים שלך (קריאה בלבד) ובונה תוכנית ליום. הכל מעובד בטלפון הזה.",
         "start" to "בוא נתחיל", "skip" to "דלג בינתיים",
+        "project" to "פרויקט", "projects_edit" to "פרויקטים ארוכי טווח", "add_project" to "הוספת פרויקט",
+        "auto" to "זוהה אוטומטית", "hidden" to "מוסתר", "since" to "מאז",
+        "projects_hint" to "מזוהים מנושאים חוזרים בדואר, משימות, יומן ופתקים. ערוך כדי לשנות שם, חשיבות או מילות מפתח.",
     )
 
     fun get(key: String, hebrew: Boolean): String = (if (hebrew) he[key] else en[key]) ?: en[key] ?: key

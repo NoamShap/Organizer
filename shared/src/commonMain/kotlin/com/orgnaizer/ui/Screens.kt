@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
 import com.orgnaizer.core.ImportanceCategory
+import com.orgnaizer.core.ProjectDef
 import com.orgnaizer.core.Level
 import com.orgnaizer.core.SourceType
 import com.orgnaizer.core.fmt
@@ -210,6 +211,8 @@ fun NoteDialog(model: AppModel, t: (String) -> String, onClose: () -> Unit) {
 fun SettingsScreen(model: AppModel, app: AppState, t: (String) -> String) {
     var editing by remember { mutableStateOf<ImportanceCategory?>(null) }
     var creating by remember { mutableStateOf(false) }
+    var editingProject by remember { mutableStateOf<ProjectDef?>(null) }
+    var creatingProject by remember { mutableStateOf(false) }
     var quietFrom by remember { mutableStateOf(fmt(app.settings.quietStart)) }
     var quietTo by remember { mutableStateOf(fmt(app.settings.quietEnd)) }
     var vip by remember { mutableStateOf(app.settings.vipPeople.joinToString(", ")) }
@@ -230,6 +233,28 @@ fun SettingsScreen(model: AppModel, app: AppState, t: (String) -> String) {
                 }
             }
             OutlinedButton(onClick = { creating = true }) { Text("+ " + t("add_category")) }
+            HorizontalDivider(Modifier.padding(top = 12.dp))
+
+            SectionTitle(t("projects_edit"))
+            Text(t("projects_hint"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            app.projects.sortedWith(compareBy({ it.hidden }, { -it.mentions })).forEach { p ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).alpha(if (p.hidden) 0.5f else 1f), verticalAlignment = Alignment.CenterVertically) {
+                    LevelBadge(p.level ?: Level.NORMAL, 24); Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(p.name + if (p.hidden) " · ${t("hidden")}" else "", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            listOfNotNull(
+                                p.keywords.take(4).joinToString(", "),
+                                if (p.auto) t("auto") else null,
+                                "${p.mentions} · ${t("since")} ${p.firstSeen}",
+                            ).joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = { editingProject = p }) { Text("✎") }
+                }
+            }
+            OutlinedButton(onClick = { creatingProject = true }) { Text("+ " + t("add_project")) }
             HorizontalDivider(Modifier.padding(top = 12.dp))
 
             SectionTitle(t("quiet"))
@@ -262,6 +287,12 @@ fun SettingsScreen(model: AppModel, app: AppState, t: (String) -> String) {
             Spacer(Modifier.height(32.dp))
         }
     }
+    val currentProject = editingProject
+    if (currentProject != null || creatingProject) ProjectDialog(currentProject, t,
+        today = model.state.value.brief?.date ?: "",
+        onSave = { model.saveProject(currentProject, it); editingProject = null; creatingProject = false },
+        onDelete = { currentProject?.let { model.deleteProject(it) }; editingProject = null },
+        onClose = { editingProject = null; creatingProject = false })
     val current = editing
     if (current != null || creating) CategoryDialog(current, t,
         onSave = { model.saveCategory(current, it); editing = null; creating = false },
@@ -302,6 +333,48 @@ fun CategoryDialog(
         dismissButton = {
             Row {
                 if (c != null) TextButton(onClick = onDelete) { Text(t("delete")) }
+                TextButton(onClick = onClose) { Text(t("cancel")) }
+            }
+        },
+    )
+}
+
+@Composable
+fun ProjectDialog(
+    p: ProjectDef?, t: (String) -> String, today: String,
+    onSave: (ProjectDef) -> Unit, onDelete: () -> Unit, onClose: () -> Unit,
+) {
+    var name by remember { mutableStateOf(p?.name ?: "") }
+    var level by remember { mutableStateOf(p?.level) }
+    var keywords by remember { mutableStateOf(p?.keywords?.joinToString(", ") ?: "") }
+    var people by remember { mutableStateOf(p?.people?.joinToString(", ") ?: "") }
+    var hidden by remember { mutableStateOf(p?.hidden ?: false) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(p?.name ?: t("add_project")) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(name, { name = it }, label = { Text(t("name")) }, singleLine = true)
+                Text(t("level"), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+                LevelPicker(level, t, allowNone = true) { level = it }
+                OutlinedTextField(keywords, { keywords = it }, label = { Text(t("keywords")) })
+                OutlinedTextField(people, { people = it }, label = { Text(t("people")) })
+                ToggleRow(t("hidden"), hidden) { hidden = it }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = name.isNotBlank(), onClick = {
+                val kw = csv(keywords).ifEmpty { listOf(name.trim().lowercase()) }
+                onSave(
+                    (p ?: ProjectDef(id = "u-" + name.trim().lowercase().hashCode().toUInt().toString(16), name = "",
+                        keywords = emptyList(), firstSeen = today, lastSeen = today))
+                        .copy(name = name.trim(), level = level, keywords = kw, people = csv(people), hidden = hidden)
+                )
+            }) { Text(t("save")) }
+        },
+        dismissButton = {
+            Row {
+                if (p != null) TextButton(onClick = onDelete) { Text(t("delete")) }
                 TextButton(onClick = onClose) { Text(t("cancel")) }
             }
         },

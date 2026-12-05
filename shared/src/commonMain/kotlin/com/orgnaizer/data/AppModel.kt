@@ -7,6 +7,8 @@ import com.orgnaizer.core.ImportanceCategory
 import com.orgnaizer.core.Level
 import com.orgnaizer.core.Planner
 import com.orgnaizer.core.PlannerSettings
+import com.orgnaizer.core.ProjectDef
+import com.orgnaizer.core.Projects
 import com.orgnaizer.core.SourceItem
 import com.orgnaizer.core.SourceType
 import com.orgnaizer.core.Status
@@ -78,6 +80,8 @@ data class AppState(
     val blockScreenshots: Boolean = true,
     val morningMinute: Int = 7 * 60,
     val localNotes: List<LocalNote> = emptyList(),
+    /** Long-term projects (detected and user-defined); persist across days. */
+    val projects: List<ProjectDef> = emptyList(),
     val statuses: Map<String, Status> = emptyMap(),
     val statusDays: Map<String, String> = emptyMap(),
     val levelOverrides: Map<String, Level> = emptyMap(),
@@ -156,8 +160,14 @@ class AppModel(
         val app = _state.value.app
         val today = today()
         val google = if (app.cachedDate == today.toString()) app.cachedItems else emptyList()
-        val local = Planner.extract(localNoteItems(app, today), app.categories, app.settings, today)
-        val brief = Planner.plan(google + local, app.statuses, app.levelOverrides, app.settings, clock(), zone)
+        val local = Planner.extract(localNoteItems(app, today), app.categories, app.settings, today, app.projects)
+        // Keep each item's project if it still exists; otherwise re-link by title (after the user edits projects).
+        val visible = app.projects.filter { !it.hidden }
+        val linked = (google + local).map { a ->
+            val keep = visible.any { it.id == a.project }
+            if (keep) a else a.copy(project = Projects.match(visible, "${a.title}\n${a.reason}")?.id)
+        }
+        val brief = Planner.plan(linked, app.statuses, app.levelOverrides, app.settings, clock(), zone, app.projects)
         _state.value = _state.value.copy(brief = brief)
     }
 
@@ -220,7 +230,9 @@ class AppModel(
             if (workspace) fetch(SourceType.KEEP) { google.keep(token) }
 
             // Rules run here; the email and note text in `items` is dropped after this point.
-            val actions = Planner.extract(items, app.categories, app.settings, today)
+            val allForProjects = items + localNoteItems(app, today)
+            val projects = Projects.detect(allForProjects, app.projects, today.toString(), today.toEpochDays())
+            val actions = Planner.extract(items, app.categories, app.settings, today, projects)
             val keepOld = _state.value.app.cachedItems.filter { a ->
                 a.source in errors.keys && _state.value.app.cachedDate == today.toString()
             }
@@ -230,6 +242,7 @@ class AppModel(
                     accountEmail = account?.email ?: it.accountEmail,
                     isWorkspace = workspace,
                     cachedItems = actions + keepOld,
+                    projects = projects,
                     cachedDate = today.toString(),
                     lastSync = clock(),
                     sourceErrors = errors,
@@ -305,6 +318,12 @@ class AppModel(
         it.copy(categories = list)
     }
     fun deleteCategory(c: ImportanceCategory) = update { it.copy(categories = it.categories - c) }
+
+    fun saveProject(old: ProjectDef?, new: ProjectDef) = update {
+        val edited = new.copy(auto = false) // user edits are never auto-removed
+        it.copy(projects = if (old == null) it.projects + edited else it.projects.map { p -> if (p.id == old.id) edited else p })
+    }
+    fun deleteProject(p: ProjectDef) = update { it.copy(projects = it.projects.filterNot { x -> x.id == p.id }) }
 
     fun setSettings(s: PlannerSettings) = update { it.copy(settings = s) }
     fun setLanguage(l: LanguageMode) = update { it.copy(language = l) }

@@ -21,11 +21,10 @@ object Planner {
         categories: List<ImportanceCategory>,
         settings: PlannerSettings,
         today: LocalDate,
+        projects: List<ProjectDef> = emptyList(),
     ): List<ActionItem> {
         val out = mutableListOf<ActionItem>()
         var undatedTasks = 0
-        val emailThreadCounts = sources.filter { it.source == SourceType.GMAIL && it.threadKey.isNotBlank() }
-            .groupingBy { it.threadKey }.eachCount()
 
         for (s in sources) {
             val all = "${s.title}\n${s.text}"
@@ -35,7 +34,6 @@ object Planner {
             var restriction = Restriction()
             var kind = Kind.FLEXIBLE
             var minutes: Int
-            var project: String? = null
 
             when (s.source) {
                 SourceType.CALENDAR -> {
@@ -60,7 +58,6 @@ object Planner {
                         restriction = restriction.copy(notAfter = dl); level = Level.HIGH
                     } else if (needToday) level = Level.HIGH
                     Rules.notBefore(all)?.let { restriction = restriction.copy(notBefore = it) }
-                    if ((emailThreadCounts[s.threadKey] ?: 0) >= 2) project = s.title.take(40)
                 }
                 SourceType.TASKS -> {
                     minutes = settings.minutesTask
@@ -81,7 +78,6 @@ object Planner {
                         }
                         else -> reasons += "Task due today in ${s.listName}"
                     }
-                    if (s.listName.isNotBlank() && !isDefaultList(s.listName)) project = s.listName
                 }
                 SourceType.KEEP -> {
                     minutes = settings.minutesNote
@@ -89,7 +85,6 @@ object Planner {
                     Rules.deadline(all)?.let { restriction = restriction.copy(notAfter = it) }
                     Rules.notBefore(all)?.let { restriction = restriction.copy(notBefore = it) }
                     if (restriction.notAfter == null && restriction.notBefore == null) restriction = restriction.copy(anyTime = true)
-                    if (s.listName.isNotBlank()) project = s.listName
                 }
                 SourceType.LOCAL_NOTES -> {
                     minutes = settings.minutesNote
@@ -114,6 +109,8 @@ object Planner {
 
             val category = categories.filter { matches(it, s) }.minByOrNull { it.level.ordinal }
             if (category != null) level = Level.mostImportant(level, category.level)
+            val project = Projects.matchItem(projects, s)
+            project?.level?.let { level = Level.mostImportant(level, it) }
             if (s.userLevel != null) level = s.userLevel
 
             out += ActionItem(
@@ -129,15 +126,12 @@ object Planner {
                 minutes = minutes.coerceAtLeast(0),
                 level = level,
                 category = category?.name,
-                project = project,
+                project = project?.id,
                 link = s.link,
             )
         }
         return out
     }
-
-    private fun isDefaultList(name: String) =
-        name.equals("My Tasks", ignoreCase = true) || name == "המשימות שלי"
 
     fun matches(c: ImportanceCategory, s: SourceItem): Boolean {
         val text = "${s.title}\n${s.text}"
@@ -160,6 +154,7 @@ object Planner {
         settings: PlannerSettings,
         now: Long,
         zone: TimeZone,
+        projects: List<ProjectDef> = emptyList(),
     ): DailyBrief {
         val nowDt = Instant.fromEpochMilliseconds(now).toLocalDateTime(zone)
         val today = nowDt.date
@@ -241,29 +236,40 @@ object Planner {
             generatedAt = now,
             timed = timed,
             flexible = flexible,
-            projects = projects(items, statuses, levelOverrides, now),
+            projects = projectSummaries(items, statuses, levelOverrides, now, projects),
             notToday = notToday,
             conflicts = conflicts,
         )
     }
 
-    private fun projects(
+    private fun projectSummaries(
         items: List<ActionItem>, statuses: Map<String, Status>, overrides: Map<String, Level>, now: Long,
-    ): List<ProjectSummary> =
-        items.filter { it.project != null }
+        defs: List<ProjectDef>,
+    ): List<ProjectSummary> {
+        val byId = defs.filter { !it.hidden }.associateBy { it.id }
+        return items.filter { it.project != null && it.project in byId }
             .groupBy { it.project!! }
-            .map { (name, list) ->
+            .map { (id, list) ->
+                val def = byId.getValue(id)
                 val open = list.filter {
                     statuses[it.id] != Status.DONE && !(it.kind == Kind.TIMED && (it.end ?: Long.MAX_VALUE) <= now)
+                }.sortedBy { (overrides[it.id] ?: it.level).ordinal }
+                val top = open.firstOrNull()
+                val level = def.level ?: top?.let { overrides[it.id] ?: it.level } ?: Level.LOW
+                val sources = list.map { it.source }.toSet()
+                val status = buildString {
+                    append("${open.size} open today")
+                    if (sources.size > 1) append(" · ${sources.size} sources")
+                    if (def.mentions > list.size) append(" · ${def.mentions} related items since ${def.firstSeen}")
                 }
-                val top = open.minByOrNull { (overrides[it.id] ?: it.level).ordinal }
-                val level = top?.let { overrides[it.id] ?: it.level } ?: Level.LOW
-                val status = if (top == null) "Nothing open today"
-                else "${open.size} open · next: ${top.title}" + (top.restriction.notAfter?.let { " by ${fmt(it)}" } ?: "")
-                ProjectSummary(name, status, level, open.size)
+                ProjectSummary(
+                    name = def.name, status = status, level = level, openCount = open.size, id = id,
+                    openItems = open.take(6).map { it.id },
+                )
             }
             .sortedWith(compareBy<ProjectSummary>({ it.level.ordinal }, { -it.openCount }))
             .take(7)
+    }
 
     /** Earliest gap of [len] minutes in [from, latest) that avoids [busy]. Returns start..endExclusive. */
     fun findSlot(busy: List<IntRange>, from: Int, latest: Int, len: Int): IntRange? {

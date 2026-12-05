@@ -101,7 +101,15 @@ data class PlannedItem(
 )
 
 @Serializable
-data class ProjectSummary(val name: String, val status: String, val level: Level, val openCount: Int)
+data class ProjectSummary(
+    val name: String,
+    val status: String,
+    val level: Level,
+    val openCount: Int,
+    val id: String = "",
+    /** Ids of today's open items linked to this project, most important first. */
+    val openItems: List<String> = emptyList(),
+)
 
 @Serializable
 data class NotToday(val item: ActionItem, val level: Level, val reason: String)
