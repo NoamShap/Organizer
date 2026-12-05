@@ -1,4 +1,4 @@
-# Orgnaizer
+# Organizer
 
 Daily planner that reads your calendar, email, tasks and notes (read-only, on-device,
 rule-based) and builds a plan for today.

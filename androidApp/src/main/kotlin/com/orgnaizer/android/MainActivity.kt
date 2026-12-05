@@ -20,7 +20,7 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
-import com.orgnaizer.ui.OrgnaizerApp
+import com.orgnaizer.ui.OrganizerApp
 import kotlinx.coroutines.CompletableDeferred
 import java.lang.ref.WeakReference
 
@@ -37,7 +37,7 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        val app = application as OrgnaizerApplication
+        val app = application as OrganizerApplication
         val platform = app.platform
         platform.activity = WeakReference(this)
         platform.resolver = { pi ->
@@ -54,7 +54,7 @@ class MainActivity : FragmentActivity() {
         ) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
 
         setContent {
-            OrgnaizerApp(app.model, locked = locked.value, onUnlock = { unlock() })
+            OrganizerApp(app.model, locked = locked.value, onUnlock = { unlock() })
         }
         if (savedInstanceState == null) lifecycleScope.launch {
             app.model.loadNow()
@@ -65,12 +65,12 @@ class MainActivity : FragmentActivity() {
     override fun onStop() {
         super.onStop()
         backgroundedAt = SystemClock.elapsedRealtime()
-        (application as OrgnaizerApplication).model.stopReading()
+        (application as OrganizerApplication).model.stopReading()
     }
 
     override fun onStart() {
         super.onStart()
-        val model = (application as OrgnaizerApplication).model
+        val model = (application as OrganizerApplication).model
         if (backgroundedAt != 0L && SystemClock.elapsedRealtime() - backgroundedAt > 5 * 60_000) {
             locked.value = true
             if (model.state.value.app.appLock) unlock()
@@ -85,7 +85,7 @@ class MainActivity : FragmentActivity() {
     private fun unlock() {
         val authenticators = BIOMETRIC_WEAK or DEVICE_CREDENTIAL
         if (BiometricManager.from(this).canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
-            Toast.makeText(this, "Set a screen lock on this phone to protect Orgnaizer.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Set a screen lock on this phone to protect Organizer.", Toast.LENGTH_LONG).show()
             locked.value = false
             return
         }
@@ -96,7 +96,7 @@ class MainActivity : FragmentActivity() {
         })
         prompt.authenticate(
             BiometricPrompt.PromptInfo.Builder()
-                .setTitle("Unlock Orgnaizer")
+                .setTitle("Unlock Organizer")
                 .setAllowedAuthenticators(authenticators)
                 .build()
         )

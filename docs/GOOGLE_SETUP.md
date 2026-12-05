@@ -1,11 +1,11 @@
-# Connect Orgnaizer to Google (one-time setup, about 10 minutes)
+# Connect Organizer to Google (one-time setup, about 10 minutes)
 
-Orgnaizer reads Gmail, Calendar, Tasks and Keep with read-only access. Google requires each app
+Organizer reads Gmail, Calendar, Tasks and Keep with read-only access. Google requires each app
 to be registered in a Google Cloud project you own. Nothing here costs money.
 
 ## 1. Create a Google Cloud project
 1. Open https://console.cloud.google.com/ and sign in with your Google account.
-2. Top bar > project picker > **New project** > name it `Orgnaizer` > **Create**.
+2. Top bar > project picker > **New project** > name it `Organizer` > **Create**.
 
 ## 2. Turn on the APIs
 APIs & Services > **Library**, search for and **Enable** each of these:
@@ -16,7 +16,7 @@ APIs & Services > **Library**, search for and **Enable** each of these:
 
 ## 3. Set up the consent screen
 Google Auth Platform (or APIs & Services > OAuth consent screen):
-1. **Branding**: app name `Orgnaizer`, your support email, developer email.
+1. **Branding**: app name `Organizer`, your support email, developer email.
 2. **Audience**: User type **External**, publishing status **Testing**.
 3. **Test users**: add every Google account you will connect (personal and Workspace).
 

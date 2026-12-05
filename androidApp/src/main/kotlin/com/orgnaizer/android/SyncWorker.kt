@@ -18,7 +18,7 @@ import kotlinx.coroutines.withContext
 /** Morning job: silent read-only sync, then a notification that shows counts only (no content). */
 class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
-        val app = applicationContext as OrgnaizerApplication
+        val app = applicationContext as OrganizerApplication
         val model = app.model
         val ok = withContext(Dispatchers.Main) {
             model.loadNow()
@@ -29,7 +29,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         val items = brief?.flexible?.count { it.status == Status.OPEN } ?: 0
         notify(
             if (ok) "Your plan for today is ready"
-            else "Open Orgnaizer to update today's plan",
+            else "Open Organizer to update today's plan",
             "$meetings meetings · $items action items",
         )
         return Result.success()
@@ -41,12 +41,12 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         val open = PendingIntent.getActivity(
             ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val public = NotificationCompat.Builder(ctx, OrgnaizerApplication.CHANNEL)
+        val public = NotificationCompat.Builder(ctx, OrganizerApplication.CHANNEL)
             .setSmallIcon(android.R.drawable.ic_menu_agenda)
-            .setContentTitle("Orgnaizer")
+            .setContentTitle("Organizer")
             .setContentText("Your daily plan is ready")
             .build()
-        val n = NotificationCompat.Builder(ctx, OrgnaizerApplication.CHANNEL)
+        val n = NotificationCompat.Builder(ctx, OrganizerApplication.CHANNEL)
             .setSmallIcon(android.R.drawable.ic_menu_agenda)
             .setContentTitle(title)
             .setContentText(text)

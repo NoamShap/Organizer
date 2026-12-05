@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "Orgnaizer"
+rootProject.name = "Organizer"
 include(":shared", ":androidApp", ":desktopApp")

@@ -8,7 +8,7 @@ import com.orgnaizer.data.AppModel
 import com.orgnaizer.data.GoogleClient
 import com.orgnaizer.data.Platform
 import com.orgnaizer.data.createHttpClient
-import com.orgnaizer.ui.OrgnaizerApp
+import com.orgnaizer.ui.OrganizerApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -78,7 +78,7 @@ class DesktopPlatform : Platform {
 fun main() = application {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     val model = AppModel(DesktopPlatform(), GoogleClient(createHttpClient()), scope).also { it.load() }
-    Window(onCloseRequest = ::exitApplication, title = "Orgnaizer", state = rememberWindowState(width = 480.dp, height = 860.dp)) {
-        OrgnaizerApp(model, locked = false, onUnlock = {})
+    Window(onCloseRequest = ::exitApplication, title = "Organizer", state = rememberWindowState(width = 480.dp, height = 860.dp)) {
+        OrganizerApp(model, locked = false, onUnlock = {})
     }
 }

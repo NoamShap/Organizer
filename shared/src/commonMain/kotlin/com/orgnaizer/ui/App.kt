@@ -97,7 +97,7 @@ fun clock(ms: Long, zone: TimeZone): String =
 
 /** Root UI shared by all platforms. [locked]/[onUnlock] come from the platform's app lock. */
 @Composable
-fun OrgnaizerApp(model: AppModel, locked: Boolean, onUnlock: () -> Unit) {
+fun OrganizerApp(model: AppModel, locked: Boolean, onUnlock: () -> Unit) {
     val ui by model.state.collectAsState()
     val hebrew = model.hebrew
     val t: (String) -> String = { Strings.get(it, hebrew) }

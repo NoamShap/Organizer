@@ -20,9 +20,9 @@ jobs:
         run: ./gradlew --no-daemon :shared:desktopTest
       - name: Build Android APK
         run: ./gradlew --no-daemon :androidApp:assembleRelease
-      - run: cp androidApp/build/outputs/apk/release/*.apk orgnaizer.apk
+      - run: cp androidApp/build/outputs/apk/release/*.apk organizer.apk
       - uses: actions/upload-artifact@v4
-        with: { name: android, path: orgnaizer.apk }
+        with: { name: android, path: organizer.apk }
 
   windows:
     runs-on: windows-latest
@@ -33,10 +33,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Build Windows installer (preview)
         run: ./gradlew --no-daemon :desktopApp:packageMsi
-      - run: Copy-Item (Get-ChildItem desktopApp/build/compose/binaries/main/msi/*.msi | Select-Object -First 1).FullName orgnaizer-windows-preview.msi
+      - run: Copy-Item (Get-ChildItem desktopApp/build/compose/binaries/main/msi/*.msi | Select-Object -First 1).FullName organizer-windows-preview.msi
         shell: pwsh
       - uses: actions/upload-artifact@v4
-        with: { name: windows, path: orgnaizer-windows-preview.msi }
+        with: { name: windows, path: organizer-windows-preview.msi }
 
   ios:
     runs-on: macos-latest
@@ -63,5 +63,5 @@ jobs:
           PRE=""
           if [ "${{ github.ref_name }}" != "main" ]; then PRE="--prerelease"; fi
           gh release create "$TAG" dist/* $PRE --target "${{ github.sha }}" \
-            --title "Orgnaizer ${{ github.ref_name }} build ${{ github.run_number }}" \
-            --notes "Android: orgnaizer.apk (install on your phone). Windows: preview installer (in-app notes only, no Google sign-in yet)."
+            --title "Organizer ${{ github.ref_name }} build ${{ github.run_number }}" \
+            --notes "Android: organizer.apk (install on your phone). Windows: preview installer (in-app notes only, no Google sign-in yet)."

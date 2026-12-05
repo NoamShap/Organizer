@@ -23,7 +23,7 @@ compose.desktop {
         mainClass = "com.orgnaizer.desktop.MainKt"
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Dmg, TargetFormat.Deb)
-            packageName = "Orgnaizer"
+            packageName = "Organizer"
             packageVersion = "1.0." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
             windows { menu = true; shortcut = true; upgradeUuid = "6f1b0a52-8a1e-4c1e-9a43-0d2a4b1c7e11" }
         }

@@ -14,7 +14,7 @@ class ProjectsTest {
         SourceItem("g2", SourceType.GMAIL, "Budget approval", text = "please approve", from = "ron@x.com"),
         SourceItem("t1", SourceType.TASKS, "Prepare budget slides", dueDate = "2026-12-04", listName = "My Tasks"),
         SourceItem("c1", SourceType.CALENDAR, "Budget review", start = 1, end = 2, calendarName = "Work"),
-        SourceItem("t2", SourceType.TASKS, "Write spec", dueDate = "2026-12-04", listName = "Orgnaizer"),
+        SourceItem("t2", SourceType.TASKS, "Write spec", dueDate = "2026-12-04", listName = "Organizer"),
         SourceItem("g3", SourceType.GMAIL, "Lunch on Friday?", text = "can you join?", from = "x@y.com"),
     )
 
@@ -29,7 +29,7 @@ class ProjectsTest {
     }
 
     @Test fun taskListBecomesProject() {
-        assertTrue(detect().any { it.name == "Orgnaizer" })
+        assertTrue(detect().any { it.name == "Organizer" })
     }
 
     @Test fun oneOffSubjectIsNotAProject() {

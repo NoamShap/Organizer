@@ -9,7 +9,7 @@ import com.orgnaizer.data.AppModel
 import com.orgnaizer.data.GoogleClient
 import com.orgnaizer.data.Platform
 import com.orgnaizer.data.createHttpClient
-import com.orgnaizer.ui.OrgnaizerApp
+import com.orgnaizer.ui.OrganizerApp
 import kotlinx.coroutines.MainScope
 
 /**
@@ -36,5 +36,5 @@ private class IosPreviewPlatform : Platform {
 fun MainViewController() = ComposeUIViewController {
     val model = remember { AppModel(IosPreviewPlatform(), GoogleClient(createHttpClient()), MainScope()).also { it.load() } }
     var locked by remember { mutableStateOf(false) }
-    OrgnaizerApp(model, locked = locked, onUnlock = { locked = false })
+    OrganizerApp(model, locked = locked, onUnlock = { locked = false })
 }
