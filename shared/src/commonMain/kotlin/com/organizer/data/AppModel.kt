@@ -93,6 +93,8 @@ data class AppState(
     val lastSync: Long? = null,
     val sourceErrors: Map<SourceType, String> = emptyMap(),
     val onboarded: Boolean = false,
+    /** Today screen: group items under their projects (true) or list them by time (false). */
+    val groupByProject: Boolean = true,
 )
 
 data class UiState(
@@ -357,6 +359,8 @@ class AppModel(
     fun setSettings(s: PlannerSettings) = update { it.copy(settings = s) }
     fun setLanguage(l: LanguageMode) = update { it.copy(language = l) }
     fun setAppLock(on: Boolean) = update { it.copy(appLock = on) }
+    fun setGroupByProject(on: Boolean) = update { it.copy(groupByProject = on) }
+
     fun setBlockScreenshots(on: Boolean) {
         platform.setScreenSecure(on); update { it.copy(blockScreenshots = on) }
     }

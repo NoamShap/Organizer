@@ -129,7 +129,7 @@ fun OrganizerApp(model: AppModel, locked: Boolean, onUnlock: () -> Unit) {
                 ) { padding ->
                     Box(Modifier.padding(padding).fillMaxSize()) {
                         when (tab) {
-                            0 -> TodayScreen(model, ui.brief, ui.syncing, ui.app.lastSync, ui.app.sourceErrors.keys.map { it.name.lowercase() }, t, hebrew)
+                            0 -> TodayScreen(model, ui.brief, ui.syncing, ui.app.lastSync, ui.app.sourceErrors.keys.map { it.name.lowercase() }, t, hebrew, ui.app.groupByProject)
                             1 -> SourcesScreen(model, ui, t)
                             2 -> NotesScreen(model, ui.app.localNotes, t)
                             else -> SettingsScreen(model, ui.app, t)
@@ -184,7 +184,7 @@ fun SectionTitle(text: String) {
 @Composable
 fun TodayScreen(
     model: AppModel, brief: DailyBrief?, syncing: Boolean, lastSync: Long?, failed: List<String>,
-    t: (String) -> String, hebrew: Boolean,
+    t: (String) -> String, hebrew: Boolean, byProject: Boolean = true,
 ) {
     var reading by remember { mutableStateOf(false) }
     val zone = model.zone
@@ -228,15 +228,58 @@ fun TodayScreen(
                     modifier = Modifier.padding(top = 8.dp))
             }
         }
+        if (brief != null) item {
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = byProject, onClick = { model.setGroupByProject(true) }, label = { Text(t("by_project")) })
+                FilterChip(selected = !byProject, onClick = { model.setGroupByProject(false) }, label = { Text(t("by_time")) })
+            }
+        }
         if (brief == null || (brief.timed.isEmpty() && brief.flexible.isEmpty())) {
             item { Text(t("empty"), modifier = Modifier.padding(vertical = 24.dp)) }
+        } else if (byProject) {
+            // Each project with all of today's items linked to it, then everything else.
+            val all = brief.timed + brief.flexible
+            val known = brief.projects.filter { it.id.isNotBlank() }.map { it.id }.toSet()
+            val groups = brief.projects.filter { it.id.isNotBlank() }
+                .map { p -> p to all.filter { it.item.project == p.id }.sortedWith(compareBy({ todayOrder(it, zone) }, { it.level.ordinal })) }
+                .filter { it.second.isNotEmpty() }
+                .sortedWith(compareBy({ it.first.level.ordinal }, { -it.second.size }))
+            groups.forEach { (p, list) ->
+                item(key = "p" + p.id) { ProjectHeader(p.name, p.status, p.level) }
+                items(list, key = { "p" + p.id + it.item.id }) { ItemRow(model, it, t, zone) }
+            }
+            val rest = all.filter { it.item.project == null || it.item.project !in known }
+            if (rest.isNotEmpty()) {
+                item { SectionTitle(if (groups.isEmpty()) t("brief") else t("other_items")) }
+                val (restTimed, restFlex) = rest.partition { it.item.kind == com.organizer.core.Kind.TIMED }
+                if (restTimed.isNotEmpty()) {
+                    item { Text(t("timed"), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp)) }
+                    items(restTimed, key = { "rt" + it.item.id }) { ItemRow(model, it, t, zone) }
+                }
+                if (restFlex.isNotEmpty()) {
+                    item { Text(t("anytime"), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp)) }
+                    items(restFlex, key = { "rf" + it.item.id }) { ItemRow(model, it, t, zone) }
+                }
+            }
+            // Ongoing projects with nothing scheduled today: one line each.
+            val shown = groups.map { it.first.id }.toSet()
+            val quiet = brief.projects.filter { it.id.isBlank() || it.id !in shown }
+            if (quiet.isNotEmpty()) item {
+                SectionTitle(t("projects"))
+                quiet.forEach { p ->
+                    Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        LevelBadge(p.level, 18); Spacer(Modifier.width(8.dp))
+                        Text("${p.name} · ${p.status}", style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
         } else {
             item { SectionTitle("${t("brief")} · ${t("timed")}") }
             items(brief.timed, key = { "t" + it.item.id }) { ItemRow(model, it, t, zone) }
             item { SectionTitle(t("anytime")) }
             items(brief.flexible, key = { "f" + it.item.id }) { ItemRow(model, it, t, zone) }
         }
-        if (brief != null && brief.projects.isNotEmpty()) item {
+        if (!byProject && brief != null && brief.projects.isNotEmpty()) item {
             SectionTitle(t("projects"))
             val all = (brief.timed + brief.flexible).associateBy { it.item.id }
             brief.projects.forEach { p ->
@@ -356,6 +399,34 @@ fun LevelPicker(selected: Level?, t: (String) -> String, allowNone: Boolean = fa
         if (allowNone) FilterChip(selected = selected == null, onClick = { onPick(null) }, label = { Text("—") })
         Level.entries.forEach { lv ->
             FilterChip(selected = selected == lv, onClick = { onPick(lv) }, label = { Text(lv.symbol + " " + lv.label(t)) })
+        }
+    }
+}
+
+/** Sort key within a project: all-day first, then by start or suggested time, then anytime items. */
+private fun todayOrder(pi: PlannedItem, zone: kotlinx.datetime.TimeZone): Int {
+    val start = pi.item.start
+    if (start != null) {
+        if (pi.item.allDay) return -1
+        val t = kotlinx.datetime.Instant.fromEpochMilliseconds(start).toLocalDateTime(zone)
+        return t.hour * 60 + t.minute
+    }
+    return pi.slotStart ?: (24 * 60)
+}
+
+@Composable
+private fun ProjectHeader(name: String, status: String, level: Level) {
+    Surface(
+        Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 2.dp),
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            LevelBadge(level, 22); Spacer(Modifier.width(8.dp))
+            Column {
+                Text(name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+            }
         }
     }
 }

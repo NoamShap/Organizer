@@ -5,7 +5,7 @@ object Strings {
     private val en = mapOf(
         "today" to "Today", "sources" to "Sources", "notes" to "Notes", "settings" to "Settings",
         "brief" to "Daily brief", "timed" to "Timed", "anytime" to "Anytime today",
-        "projects" to "Ongoing tasks and projects", "not_today" to "Not today",
+        "projects" to "Ongoing tasks and projects", "by_project" to "By project", "by_time" to "By time", "other_items" to "Other items", "not_today" to "Not today",
         "read_aloud" to "Read aloud", "stop" to "Stop", "refresh" to "Refresh",
         "synced" to "Updated", "never_synced" to "Not synced yet",
         "all_day" to "All day", "done_auto" to "done (ended)", "late" to "late",
@@ -50,7 +50,7 @@ object Strings {
     private val he = mapOf(
         "today" to "היום", "sources" to "מקורות", "notes" to "פתקים", "settings" to "הגדרות",
         "brief" to "תדריך יומי", "timed" to "בשעה קבועה", "anytime" to "במהלך היום",
-        "projects" to "משימות ופרויקטים פתוחים", "not_today" to "לא היום",
+        "projects" to "משימות ופרויקטים פתוחים", "by_project" to "לפי פרויקט", "by_time" to "לפי שעה", "other_items" to "פריטים אחרים", "not_today" to "לא היום",
         "read_aloud" to "הקראה", "stop" to "עצור", "refresh" to "רענון",
         "synced" to "עודכן", "never_synced" to "עדיין לא סונכרן",
         "all_day" to "כל היום", "done_auto" to "בוצע (הסתיים)", "late" to "באיחור",
