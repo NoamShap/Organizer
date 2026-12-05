@@ -135,7 +135,7 @@ class GoogleClient(private val http: HttpClient) {
             title = subject,
             text = text,
             from = headers["from"] ?: "",
-            link = "https://mail.google.com/mail/u/$email/#all/$threadId",
+            link = gmailLink(email, threadId),
             threadKey = Rules.subjectKey(subject),
             isNewsletter = newsletter,
             isUnread = "UNREAD" in labels,
@@ -311,3 +311,9 @@ internal fun htmlToText(html: String): String = html
     .replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
     .replace("&quot;", "\"").replace("&#39;", "'")
     .lines().joinToString("\n") { it.trim() }
+
+/** Web link to a Gmail conversation, for the right account (authuser) even when several are signed in. */
+internal fun gmailLink(email: String, threadId: String): String {
+    val user = if (email.contains('@')) "?authuser=" + email.replace("@", "%40").replace("+", "%2B") else ""
+    return "https://mail.google.com/mail/u/0/$user#all/$threadId"
+}

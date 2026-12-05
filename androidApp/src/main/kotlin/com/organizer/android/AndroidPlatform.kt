@@ -177,9 +177,23 @@ class AndroidPlatform(private val context: Context, private val http: HttpClient
     // ---------------- Misc ----------------
 
     override fun openLink(url: String) {
-        runCatching {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val uri = Uri.parse(url)
+        val intent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // The Gmail app ignores links to a single message (it opens the inbox or fails), so open
+        // Gmail message links in the default browser instead.
+        if (uri.host == "mail.google.com") defaultBrowser()?.let { intent.setPackage(it) }
+        runCatching { context.startActivity(intent) }.onFailure {
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         }
+    }
+
+    private fun defaultBrowser(): String? {
+        val probe = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.example.com")).addCategory(Intent.CATEGORY_BROWSABLE)
+        val pm = context.packageManager
+        val def = pm.resolveActivity(probe, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+        if (def != null && def != "android" && !def.contains("resolver")) return def
+        return pm.queryIntentActivities(probe, 0).map { it.activityInfo.packageName }
+            .firstOrNull { it != "com.google.android.gm" }
     }
 
     override fun systemLanguageIsHebrew(): Boolean = Locale.getDefault().language in setOf("iw", "he")
