@@ -278,7 +278,7 @@ fun TodayScreen(
                 .sortedWith(compareBy({ it.first.level.ordinal }, { -it.second.size }))
             groups.forEach { (p, list) ->
                 item(key = "p" + p.id) {
-                    ProjectFrame(model, drag, p.id, p.id in collapsed, header = { ProjectHeader(model, p, list.size, p.id in collapsed) }) {
+                    ProjectFrame(model, drag, p.id, p.id in collapsed, header = { ProjectHeader(model, p, list.size, p.id in collapsed, t) }) {
                         list.forEach { ItemRow(model, it, t, zone, drag) }
                     }
                 }
@@ -522,7 +522,7 @@ private fun todayOrder(pi: PlannedItem, zone: kotlinx.datetime.TimeZone): Int {
 }
 
 @Composable
-private fun ProjectHeader(model: AppModel, p: com.organizer.core.ProjectSummary, count: Int, isCollapsed: Boolean) {
+private fun ProjectHeader(model: AppModel, p: com.organizer.core.ProjectSummary, count: Int, isCollapsed: Boolean, t: (String) -> String) {
     Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(if (isCollapsed) "▸" else "▾", style = MaterialTheme.typography.titleMedium); Spacer(Modifier.width(6.dp))
         LevelBadge(p.level, 22); Spacer(Modifier.width(8.dp))
