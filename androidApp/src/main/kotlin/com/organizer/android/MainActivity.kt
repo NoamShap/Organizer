@@ -58,6 +58,7 @@ class MainActivity : FragmentActivity() {
             OrganizerApp(
                 app.model, locked = locked.value, onUnlock = { unlock() },
                 version = version,
+                htmlView = { html, remote, m -> EmailWebView(html, remote, m) { app.model.open(it) } },
                 logo = { m ->
                     androidx.compose.foundation.Image(
                         androidx.compose.ui.res.painterResource(R.drawable.smart_logo), "Smart Solutions", m,

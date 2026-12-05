@@ -48,6 +48,8 @@ interface Platform {
     fun openLink(url: String)
     /** Opens a new email in the user's mail app (Gmail if installed), pre-filled. Nothing is sent by this app. */
     fun composeEmail(to: List<String>, cc: List<String>, subject: String, body: String) {}
+    /** Opens a link letting the user pick the app (Gmail, a browser, another mail app). */
+    fun openLinkWithChooser(url: String, title: String) = openLink(url)
     fun systemLanguageIsHebrew(): Boolean
     fun setScreenSecure(secure: Boolean)
     fun scheduleMorningSync(minuteOfDay: Int)
@@ -463,7 +465,8 @@ class AppModel(
         try {
             val token = platform.accessToken(listOf(Scopes.EMAIL, Scopes.GMAIL), interactive = true)
             if (token == null) { message("Connect your Google account in Sources first."); return@launch }
-            _state.value = _state.value.copy(email = google.readEmail(token, id))
+            val link = itemById(itemId)?.link
+            _state.value = _state.value.copy(email = google.readEmail(token, id).copy(link = link))
         } catch (e: Exception) {
             message("Could not open the email: ${e.message}")
         } finally {
@@ -504,6 +507,10 @@ class AppModel(
                     "To: ${e.to}\n" + (if (e.cc.isNotBlank()) "Cc: ${e.cc}\n" else "") + "\n" + e.body,
             )
         }
+    }
+
+    fun openEmailElsewhere(e: EmailView) {
+        e.link?.let { platform.openLinkWithChooser(it, if (hebrew) "לפתוח את המייל ב…" else "Open this email in…") }
     }
 
     private fun prefixed(p: String, subject: String) =

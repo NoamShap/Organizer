@@ -195,10 +195,16 @@ class AndroidPlatform(private val context: Context, private val http: HttpClient
             putExtra(Intent.EXTRA_TEXT, body)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        val gmail = Intent(intent).setPackage("com.google.android.gm")
-        runCatching { context.startActivity(gmail) }.onFailure {
-            runCatching { context.startActivity(Intent.createChooser(intent, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        // Let the user pick the mail app (and account) every time; they have several.
+        runCatching {
+            context.startActivity(Intent.createChooser(intent, "Write with…").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
+    }
+
+    override fun openLinkWithChooser(url: String, title: String) {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
+        runCatching { context.startActivity(Intent.createChooser(intent, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { openLink(url) }
     }
 
     private fun defaultBrowser(): String? {

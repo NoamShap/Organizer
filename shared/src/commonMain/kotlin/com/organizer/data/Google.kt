@@ -60,6 +60,12 @@ data class Account(val email: String, val hostedDomain: String?) {
 data class EmailView(
     val subject: String, val from: String, val to: String, val date: String, val body: String,
     val cc: String = "", val replyTo: String = "",
+    /** The email's own HTML (with inline pictures embedded), shown as Gmail shows it. Null for plain-text mail. */
+    val html: String? = null,
+    /** True if the HTML loads pictures from the internet (blocked until the user taps Show images). */
+    val hasRemoteImages: Boolean = false,
+    /** Gmail web link to the conversation, for "Open in…". */
+    val link: String? = null,
 )
 
 data class CalendarInfo(val id: String, val name: String, val selectedInGoogle: Boolean, val primary: Boolean)
@@ -164,7 +170,50 @@ class GoogleClient(private val http: HttpClient) {
             subject = h["subject"] ?: "(no subject)", from = h["from"] ?: "", to = h["to"] ?: "",
             date = h["date"] ?: "", cc = h["cc"] ?: "", replyTo = h["reply-to"] ?: "", body = runCatching { body(token, id) }.getOrNull()?.trim().orEmpty()
                 .ifBlank { m.str("snippet") ?: "" }.take(20_000),
-        )
+        ).let { v ->
+            val html = runCatching { richHtml(token, id) }.getOrNull()
+            if (html == null) v else v.copy(
+                html = html,
+                hasRemoteImages = Regex("""<img[^>]+src\s*=\s*["']?https?:""", RegexOption.IGNORE_CASE).containsMatchIn(html) ||
+                    Regex("""url\(\s*["']?https?:""", RegexOption.IGNORE_CASE).containsMatchIn(html),
+            )
+        }
+    }
+
+    /**
+     * The HTML part of a message with its inline pictures (cid: references) embedded as data: URIs,
+     * so it renders like in Gmail without any further network access. Null if the message has no HTML.
+     */
+    private suspend fun richHtml(token: String, id: String): String? {
+        val m = getJson("https://gmail.googleapis.com/gmail/v1/users/me/messages/$id", token, listOf("format" to "full"))
+        var html: String? = null
+        val inline = mutableMapOf<String, Pair<String, String>>() // content-id -> (mime, attachmentId or data)
+        fun walk(part: JsonObject?) {
+            if (part == null) return
+            val mime = part.str("mimeType") ?: ""
+            val body = part["body"].obj()
+            if (mime == "text/html" && html == null) body.str("data")?.let { html = decodeBase64Url(it) }
+            if (mime.startsWith("image/")) {
+                val cid = part["headers"].arr().firstOrNull { it.obj().str("name").equals("Content-ID", true) }
+                    .obj().str("value")?.trim()?.removePrefix("<")?.removeSuffix(">")
+                val ref = body.str("attachmentId")?.let { "att:$it" } ?: body.str("data")?.let { "dat:$it" }
+                if (cid != null && ref != null && (body.str("size")?.toIntOrNull() ?: 0) < 3_000_000) inline[cid] = mime to ref
+            }
+            part["parts"].arr().forEach { walk(it.obj()) }
+        }
+        walk(m["payload"].obj())
+        var out = html ?: return null
+        for ((cid, v) in inline.entries.take(20)) {
+            if (!out.contains("cid:$cid")) continue
+            val (mime, ref) = v
+            val data = if (ref.startsWith("dat:")) ref.removePrefix("dat:") else runCatching {
+                getJson("https://gmail.googleapis.com/gmail/v1/users/me/messages/$id/attachments/${ref.removePrefix("att:")}", token).str("data")
+            }.getOrNull() ?: continue
+            // Gmail returns base64url; data: URIs need standard base64.
+            val std = data.replace('-', '+').replace('_', '/').let { it + "=".repeat((4 - it.length % 4) % 4) }
+            out = out.replace("cid:$cid", "data:$mime;base64,$std")
+        }
+        return out
     }
 
     /** Plain text of a message: its text/plain part, or its HTML part with the tags removed. */

@@ -128,6 +128,8 @@ fun clock(ms: Long, zone: TimeZone): String =
 fun OrganizerApp(
     model: AppModel, locked: Boolean, onUnlock: () -> Unit,
     version: String = "", logo: (@Composable (Modifier) -> Unit)? = null,
+    /** Renders an email's HTML (pictures, formatting). Null on platforms without a web view: text is shown. */
+    htmlView: (@Composable (html: String, showRemoteImages: Boolean, modifier: Modifier) -> Unit)? = null,
 ) {
     val ui by model.state.collectAsState()
     val hebrew = model.hebrew
@@ -158,7 +160,8 @@ fun OrganizerApp(
                         }
                     },
                 ) { padding ->
-                    ui.email?.let { EmailDialog(it, t, onRespond = { mode -> model.respond(it, mode) }, onClose = { model.closeEmail() }) }
+                    ui.email?.let { EmailDialog(it, t, htmlView, onRespond = { mode ->
+                        if (mode == "open") model.openEmailElsewhere(it) else model.respond(it, mode) }, onClose = { model.closeEmail() }) }
                     if (ui.loadingEmail) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     Box(Modifier.padding(padding).fillMaxSize()) {
                         when (tab) {
@@ -608,33 +611,51 @@ private fun RecapLine(model: AppModel, line: String, itemId: String?) {
 }
 
 @Composable
-fun EmailDialog(e: com.organizer.data.EmailView, t: (String) -> String, onRespond: (String) -> Unit, onClose: () -> Unit) {
-    androidx.compose.material3.AlertDialog(
+fun EmailDialog(
+    e: com.organizer.data.EmailView, t: (String) -> String,
+    htmlView: (@Composable (String, Boolean, Modifier) -> Unit)?,
+    onRespond: (String) -> Unit, onClose: () -> Unit,
+) {
+    var showImages by remember(e) { mutableStateOf(false) }
+    androidx.compose.ui.window.Dialog(
         onDismissRequest = onClose,
-        title = { Text(e.subject, style = MaterialTheme.typography.titleMedium) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("${t("email_from")}: ${e.from}", style = MaterialTheme.typography.bodySmall)
-                if (e.to.isNotBlank()) Text("${t("email_to")}: ${e.to}", style = MaterialTheme.typography.bodySmall)
-                Text(e.date, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                androidx.compose.foundation.text.selection.SelectionContainer {
-                    Text(e.body.replace(Regex("\\n{3,}"), "\n\n"), style = MaterialTheme.typography.bodyMedium)
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.fillMaxSize()) {
+                Column(Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(e.subject, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f))
+                        TextButton(onClick = onClose) { Text("✕") }
+                    }
+                    Text("${t("email_from")}: ${e.from}", style = MaterialTheme.typography.bodySmall)
+                    if (e.to.isNotBlank()) Text("${t("email_to")}: ${e.to}", style = MaterialTheme.typography.bodySmall)
+                    if (e.cc.isNotBlank()) Text("Cc: ${e.cc}", style = MaterialTheme.typography.bodySmall)
+                    Text(e.date, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                    androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 4.dp)) {
+                        TextButton(onClick = { onRespond("reply") }) { Text("↩ " + t("reply")) }
+                        TextButton(onClick = { onRespond("all") }) { Text("↩↩ " + t("reply_all")) }
+                        TextButton(onClick = { onRespond("forward") }) { Text("↪ " + t("forward")) }
+                        if (e.link != null) TextButton(onClick = { onRespond("open") }) { Text("↗ " + t("open_in")) }
+                        if (e.html != null && e.hasRemoteImages && !showImages && htmlView != null)
+                            TextButton(onClick = { showImages = true }) { Text("🖼 " + t("show_images")) }
+                    }
                 }
-                Text(t("email_reply_hint"), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
+                HorizontalDivider()
+                if (e.html != null && htmlView != null) {
+                    htmlView(e.html, showImages, Modifier.fillMaxWidth().weight(1f))
+                } else {
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
+                        androidx.compose.foundation.text.selection.SelectionContainer {
+                            Text(e.body.replace(Regex("\\n{3,}"), "\n\n"), style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
             }
-        },
-        confirmButton = {
-            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = { onRespond("reply") }) { Text("↩ " + t("reply")) }
-                TextButton(onClick = { onRespond("all") }) { Text("↩↩ " + t("reply_all")) }
-                TextButton(onClick = { onRespond("forward") }) { Text("↪ " + t("forward")) }
-                TextButton(onClick = onClose) { Text(t("close")) }
-            }
-        },
-    )
+        }
+    }
 }
 
 @Composable
