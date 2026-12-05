@@ -97,6 +97,12 @@ data class AppState(
     val onboarded: Boolean = false,
     /** Today screen: group items under their projects (true) or list them by time (false). */
     val groupByProject: Boolean = true,
+    /** Project frames the user collapsed on the Today screen. */
+    val collapsedProjects: Set<String> = emptySet(),
+    /** Items the user moved: item id -> project id ("" = no project). */
+    val itemProjects: Map<String, String> = emptyMap(),
+    /** Learned from moves: similar items (same normalized title) -> project id ("" = no project). */
+    val titleProjects: Map<String, String> = emptyMap(),
 )
 
 data class UiState(
@@ -175,9 +181,19 @@ class AppModel(
         val shown = (google + local).filterNot { a ->
             Rules.isNotRelevant(app.settings.notRelevant, a.id, a.source, a.from, a.matchKey.ifBlank { Rules.matchKey(a.title) })
         }
+        val visibleIds = visible.map { it.id }.toSet()
         val linked = shown.map { a ->
             val keep = visible.any { it.id == a.project }
-            if (keep) a else a.copy(project = Projects.match(visible, "${a.title}\n${a.reason}")?.id)
+            val auto = if (keep) a else a.copy(project = Projects.match(visible, "${a.title}\n${a.reason}")?.id)
+            // The user's own moves win: this exact item first, then similar items learned from earlier moves.
+            val key = a.matchKey.ifBlank { Rules.matchKey(a.title) }
+            val chosen = app.itemProjects[a.id] ?: app.titleProjects[key]
+            when {
+                chosen == null -> auto
+                chosen.isEmpty() -> auto.copy(project = null)
+                chosen in visibleIds -> auto.copy(project = chosen)
+                else -> auto
+            }
         }
         val brief = Planner.plan(linked, app.statuses, app.levelOverrides, app.settings, clock(), zone, app.projects)
         _state.value = _state.value.copy(brief = brief)
@@ -383,6 +399,42 @@ class AppModel(
     fun restoreNotRelevant(r: NotRelevant) {
         update { it.copy(settings = it.settings.copy(notRelevant = it.settings.notRelevant - r)) }
         sync()
+    }
+
+    fun toggleProjectCollapsed(id: String) = update {
+        it.copy(collapsedProjects = if (id in it.collapsedProjects) it.collapsedProjects - id else it.collapsedProjects + id)
+    }
+
+    /**
+     * Moves an item to project [projectId] (null = no project). Similar items (same normalized title) follow
+     * it from now on, and the project's recap is rebuilt from its new set of items.
+     */
+    fun moveToProject(a: ActionItem, projectId: String?) {
+        val key = a.matchKey.ifBlank { Rules.matchKey(a.title) }
+        val target = projectId ?: ""
+        update {
+            it.copy(
+                itemProjects = it.itemProjects + (a.id to target),
+                titleProjects = if (key.length >= 4) it.titleProjects + (key to target) else it.titleProjects,
+                projects = it.projects.map { p ->
+                    if (p.id == projectId) p.copy(lastSeen = today().toString(), mentions = p.mentions + 1, sources = p.sources + a.source)
+                    else p
+                },
+            )
+        }
+        val name = _state.value.app.projects.firstOrNull { it.id == projectId }?.name
+        message(if (name != null) "Moved to $name. Similar items will go there too." else "Removed from its project.")
+    }
+
+    /** Creates a project from an item's title and moves the item into it. */
+    fun newProjectFor(a: ActionItem, name: String) {
+        val id = "u" + clock().toString(36)
+        val def = ProjectDef(
+            id = id, name = name.trim(), keywords = Projects.tokens(name).toList().take(4), auto = false,
+            firstSeen = today().toString(), lastSeen = today().toString(), mentions = 1, sources = setOf(a.source),
+        )
+        update { it.copy(projects = it.projects + def) }
+        moveToProject(a, id)
     }
 
     fun setGroupByProject(on: Boolean) = update { it.copy(groupByProject = on) }

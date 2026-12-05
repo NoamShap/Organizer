@@ -2,6 +2,13 @@
 
 package com.organizer.ui
 
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -152,7 +159,7 @@ fun OrganizerApp(model: AppModel, locked: Boolean, onUnlock: () -> Unit) {
                     if (ui.loadingEmail) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     Box(Modifier.padding(padding).fillMaxSize()) {
                         when (tab) {
-                            0 -> TodayScreen(model, ui.brief, ui.syncing, ui.app.lastSync, ui.app.sourceErrors.keys.map { it.name.lowercase() }, t, hebrew, ui.app.groupByProject)
+                            0 -> TodayScreen(model, ui.brief, ui.syncing, ui.app.lastSync, ui.app.sourceErrors.keys.map { it.name.lowercase() }, t, hebrew, ui.app.groupByProject, ui.app.collapsedProjects)
                             1 -> SourcesScreen(model, ui, t)
                             2 -> NotesScreen(model, ui.app.localNotes, t)
                             else -> SettingsScreen(model, ui.app, t)
@@ -207,9 +214,10 @@ fun SectionTitle(text: String) {
 @Composable
 fun TodayScreen(
     model: AppModel, brief: DailyBrief?, syncing: Boolean, lastSync: Long?, failed: List<String>,
-    t: (String) -> String, hebrew: Boolean, byProject: Boolean = true,
+    t: (String) -> String, hebrew: Boolean, byProject: Boolean = true, collapsed: Set<String> = emptySet(),
 ) {
     var reading by remember { mutableStateOf(false) }
+    val drag = remember { DragState() }
     val zone = model.zone
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         item {
@@ -260,7 +268,8 @@ fun TodayScreen(
         if (brief == null || (brief.timed.isEmpty() && brief.flexible.isEmpty())) {
             item { Text(t("empty"), modifier = Modifier.padding(vertical = 24.dp)) }
         } else if (byProject) {
-            // Each project with all of today's items linked to it, then everything else.
+            // A collapsible frame per project with today's items linked to it, then a frame for everything else.
+            // Drag an item by its ⠿ handle onto another frame, or use "Move to project" in the item.
             val all = brief.timed + brief.flexible
             val known = brief.projects.filter { it.id.isNotBlank() }.map { it.id }.toSet()
             val groups = brief.projects.filter { it.id.isNotBlank() }
@@ -268,20 +277,23 @@ fun TodayScreen(
                 .filter { it.second.isNotEmpty() }
                 .sortedWith(compareBy({ it.first.level.ordinal }, { -it.second.size }))
             groups.forEach { (p, list) ->
-                item(key = "p" + p.id) { ProjectHeader(model, p) }
-                items(list, key = { "p" + p.id + it.item.id }) { ItemRow(model, it, t, zone) }
+                item(key = "p" + p.id) {
+                    ProjectFrame(model, drag, p.id, p.id in collapsed, header = { ProjectHeader(model, p, list.size, p.id in collapsed) }) {
+                        list.forEach { ItemRow(model, it, t, zone, drag) }
+                    }
+                }
             }
             val rest = all.filter { it.item.project == null || it.item.project !in known }
-            if (rest.isNotEmpty()) {
-                item { SectionTitle(if (groups.isEmpty()) t("brief") else t("other_items")) }
-                val (restTimed, restFlex) = rest.partition { it.item.kind == com.organizer.core.Kind.TIMED }
-                if (restTimed.isNotEmpty()) {
-                    item { Text(t("timed"), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp)) }
-                    items(restTimed, key = { "rt" + it.item.id }) { ItemRow(model, it, t, zone) }
-                }
-                if (restFlex.isNotEmpty()) {
-                    item { Text(t("anytime"), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp)) }
-                    items(restFlex, key = { "rf" + it.item.id }) { ItemRow(model, it, t, zone) }
+                .sortedWith(compareBy({ todayOrder(it, zone) }, { it.level.ordinal }))
+            if (rest.isNotEmpty() || drag.item != null) item(key = "p-other") {
+                ProjectFrame(model, drag, "", "" in collapsed, header = {
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text((if ("" in collapsed) "▸ " else "▾ ") + (if (groups.isEmpty()) t("brief") else t("other_items")) + " · ${rest.size}",
+                            style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    }
+                }) {
+                    rest.forEach { ItemRow(model, it, t, zone, drag) }
+                    if (rest.isEmpty()) Text(t("drop_here"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(8.dp))
                 }
             }
             // Ongoing projects with nothing scheduled today: one line each.
@@ -355,9 +367,12 @@ fun Banner(text: String) {
 }
 
 @Composable
-fun ItemRow(model: AppModel, p: PlannedItem, t: (String) -> String, zone: TimeZone) {
+fun ItemRow(model: AppModel, p: PlannedItem, t: (String) -> String, zone: TimeZone, drag: DragState? = null) {
     var expanded by remember { mutableStateOf(false) }
     var askHide by remember { mutableStateOf(false) }
+    var askMove by remember { mutableStateOf(false) }
+    var rowOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val dragging = drag != null && drag.item?.id == p.item.id
     val a = p.item
     val done = p.status != Status.OPEN
     val time = when {
@@ -372,6 +387,11 @@ fun ItemRow(model: AppModel, p: PlannedItem, t: (String) -> String, zone: TimeZo
     }
     Card(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+            .onGloballyPositioned { rowOrigin = it.positionInRoot() }
+            .zIndex(if (dragging) 10f else 0f)
+            .graphicsLayer {
+                if (dragging && drag != null) { translationX = drag.offset.x; translationY = drag.offset.y; shadowElevation = 16f; alpha = 0.9f }
+            }
             .border(2.dp, if (done) Color.Transparent else p.level.color.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
             .combinedClickable(onClick = { expanded = !expanded }, onLongClick = { model.cycleLevel(a.id, p.level) }),
         shape = RoundedCornerShape(12.dp),
@@ -400,13 +420,35 @@ fun ItemRow(model: AppModel, p: PlannedItem, t: (String) -> String, zone: TimeZo
                             TextButton(onClick = { model.openEmail(a.id) }) { Text(t("read_email")) }
                         else if (a.link != null) TextButton(onClick = { model.openSource(a) }) { Text(t("open")) }
                         if (p.status == Status.AUTO_DONE) TextButton(onClick = { model.setDone(a.id, false, autoDone = true) }) { Text(t("reopen")) }
+                        TextButton(onClick = { askMove = true }) { Text("⇄ " + t("move_project")) }
                         TextButton(onClick = { askHide = true }) { Text("⊘ " + t("not_relevant")) }
                     }
                 }
             }
             Checkbox(checked = done, onCheckedChange = { model.setDone(a.id, it, autoDone = p.status == Status.AUTO_DONE) })
+            if (drag != null) Text(
+                "⠿", fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp).pointerInput(a.id) {
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = { pos ->
+                            drag.item = a; drag.offset = androidx.compose.ui.geometry.Offset.Zero
+                            drag.pointer = rowOrigin + pos
+                        },
+                        onDrag = { change, amount -> change.consume(); drag.offset += amount; drag.pointer += amount },
+                        onDragEnd = {
+                            val target = drag.target()
+                            val item = drag.item
+                            drag.item = null; drag.offset = androidx.compose.ui.geometry.Offset.Zero
+                            if (item != null && target != null && target != item.project.orEmpty())
+                                model.moveToProject(item, target.ifEmpty { null })
+                        },
+                        onDragCancel = { drag.item = null; drag.offset = androidx.compose.ui.geometry.Offset.Zero },
+                    )
+                },
+            )
         }
     }
+    if (askMove) MoveDialog(model, a, t, onClose = { askMove = false })
     if (askHide) NotRelevantDialog(a, t, onPick = { model.markNotRelevant(a, it); askHide = false }, onClose = { askHide = false })
 }
 
@@ -469,20 +511,48 @@ private fun todayOrder(pi: PlannedItem, zone: kotlinx.datetime.TimeZone): Int {
 }
 
 @Composable
-private fun ProjectHeader(model: AppModel, p: com.organizer.core.ProjectSummary) {
-    Surface(
-        Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 2.dp),
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer,
-    ) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            LevelBadge(p.level, 22); Spacer(Modifier.width(8.dp))
-            Column {
-                Text(p.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text(p.status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                p.recap.forEachIndexed { i, line -> RecapLine(model, line, p.recapItems.getOrNull(i)) }
-            }
+private fun ProjectHeader(model: AppModel, p: com.organizer.core.ProjectSummary, count: Int, isCollapsed: Boolean) {
+    Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(if (isCollapsed) "▸" else "▾", style = MaterialTheme.typography.titleMedium); Spacer(Modifier.width(6.dp))
+        LevelBadge(p.level, 22); Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text("${p.name} · $count", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(p.status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+            if (!isCollapsed) p.recap.forEachIndexed { i, line -> RecapLine(model, line, p.recapItems.getOrNull(i)) }
         }
+    }
+}
+
+/** Shared state while an item is being dragged between project frames. */
+class DragState {
+    var item by mutableStateOf<com.organizer.core.ActionItem?>(null)
+    var pointer by mutableStateOf(androidx.compose.ui.geometry.Offset.Zero)
+    var offset by mutableStateOf(androidx.compose.ui.geometry.Offset.Zero)
+    val frames = androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>()
+    fun target(): String? = frames.entries.firstOrNull { it.value.contains(pointer) }?.key
+}
+
+/** A bordered, collapsible frame for one project ("" = items without a project). Also a drop target. */
+@Composable
+private fun ProjectFrame(
+    model: AppModel, drag: DragState, id: String, isCollapsed: Boolean,
+    header: @Composable () -> Unit, content: @Composable () -> Unit,
+) {
+    val hovered = drag.item != null && drag.target() == id && drag.item?.project.orEmpty() != id
+    Column(
+        Modifier.fillMaxWidth().padding(top = 12.dp)
+            .onGloballyPositioned { drag.frames[id] = it.boundsInRoot() }
+            .border(if (hovered) 3.dp else 1.dp,
+                if (hovered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                RoundedCornerShape(14.dp))
+            .padding(bottom = 6.dp),
+    ) {
+        Surface(
+            Modifier.fillMaxWidth().clickable { model.toggleProjectCollapsed(id) },
+            shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp),
+            color = if (id.isEmpty()) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.secondaryContainer,
+        ) { header() }
+        if (!isCollapsed) Column(Modifier.padding(horizontal = 8.dp)) { content() }
     }
 }
 
@@ -517,5 +587,34 @@ fun EmailDialog(e: com.organizer.data.EmailView, t: (String) -> String, onClose:
             }
         },
         confirmButton = { TextButton(onClick = onClose) { Text(t("close")) } },
+    )
+}
+
+@Composable
+fun MoveDialog(model: AppModel, a: com.organizer.core.ActionItem, t: (String) -> String, onClose: () -> Unit) {
+    var newName by remember { mutableStateOf("") }
+    val projects = model.state.value.app.projects.filter { !it.hidden }.sortedBy { it.name.lowercase() }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(t("move_project")) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(a.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                Text(t("move_hint"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 6.dp))
+                projects.forEach { p ->
+                    FilterChip(selected = a.project == p.id, onClick = { model.moveToProject(a, p.id); onClose() },
+                        label = { Text(p.name) }, modifier = Modifier.fillMaxWidth())
+                }
+                FilterChip(selected = a.project == null, onClick = { model.moveToProject(a, null); onClose() },
+                    label = { Text(t("no_project")) }, modifier = Modifier.fillMaxWidth())
+                androidx.compose.material3.OutlinedTextField(newName, { newName = it }, label = { Text(t("new_project")) },
+                    singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = newName.isNotBlank(), onClick = { model.newProjectFor(a, newName); onClose() }) { Text(t("create_move")) }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text(t("cancel")) } },
     )
 }
