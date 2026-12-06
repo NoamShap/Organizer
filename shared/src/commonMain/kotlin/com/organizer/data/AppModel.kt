@@ -107,6 +107,11 @@ data class AppState(
     val itemProjects: Map<String, String> = emptyMap(),
     /** Learned from moves: similar items (same normalized title) -> project id ("" = no project). */
     val titleProjects: Map<String, String> = emptyMap(),
+    /**
+     * Google Tasks changes not yet confirmed by Google: "listId/taskId" -> done. Kept until Google accepts them,
+     * so a tick made offline, before permission was given, or on an older build still completes the task.
+     */
+    val pendingTaskWrites: Map<String, Boolean> = emptyMap(),
 )
 
 data class UiState(
@@ -292,6 +297,12 @@ class AppModel(
             val email = account?.email ?: app.accountEmail
             val names = app.settings.myNames + (email?.substringBefore('@')?.split('.', '_', '-')?.filter { it.length >= 3 } ?: emptyList())
             val actions = Planner.extract(items, app.categories, app.settings.copy(myNames = names), today, projects)
+            // Tasks ticked here that are still open in Google (an older build, offline, or a failed call):
+            // queue them so they are completed in Google Tasks too.
+            val stale = if (app.settings.tasksWriteBack && SourceType.TASKS !in errors) items.filter { s ->
+                s.source == SourceType.TASKS && s.externalRef.isNotBlank() &&
+                    _state.value.app.statuses[s.id] == Status.DONE && s.externalRef !in _state.value.app.pendingTaskWrites
+            }.associate { it.externalRef to true } else emptyMap()
             val keepOld = _state.value.app.cachedItems.filter { a ->
                 a.source in errors.keys && _state.value.app.cachedDate == today.toString()
             }
@@ -306,8 +317,10 @@ class AppModel(
                     lastSync = clock(),
                     sourceErrors = errors,
                     onboarded = true,
+                    pendingTaskWrites = it.pendingTaskWrites + stale,
                 )
             }
+            if (_state.value.app.pendingTaskWrites.isNotEmpty()) flushTaskWrites(interactive = false)
             val detail = errors.entries.joinToString("; ") { "${it.key.name.lowercase()}: ${it.value}" }
             _state.value = _state.value.copy(lastError = detail.ifBlank { null })
             if (errors.isNotEmpty()) message("Some sources failed. See Sources for details.")
@@ -357,17 +370,91 @@ class AppModel(
             val statuses = if (!done && !autoDone) it.statuses - id else it.statuses + (id to st)
             it.copy(statuses = statuses, statusDays = it.statusDays + (id to today().toString()))
         }
-        val item = itemById(id) ?: _state.value.app.cachedItems.firstOrNull { it.id == id }
-        if (item != null && item.source == SourceType.TASKS && item.externalRef.isNotBlank() &&
-            _state.value.app.settings.tasksWriteBack && platform.supportsGoogle
-        ) scope.launch {
+        if (!_state.value.app.settings.tasksWriteBack || !platform.supportsGoogle) return
+        val item = itemById(id) ?: _state.value.app.cachedItems.firstOrNull { it.id == id } ?: return
+        // The Google Task itself, or the to-dos made from this email (same Gmail conversation).
+        val tasks = when (item.source) {
+            SourceType.TASKS -> listOf(item)
+            SourceType.GMAIL -> linkedTasks(item)
+            else -> emptyList()
+        }.filter { it.externalRef.isNotBlank() }
+        if (tasks.isEmpty()) return
+        update {
+            val linkedStatus = if (item.source == SourceType.GMAIL) tasks.associate { t ->
+                t.id to (if (done) Status.DONE else Status.OPEN)
+            } else emptyMap()
+            it.copy(
+                pendingTaskWrites = it.pendingTaskWrites + tasks.associate { t -> t.externalRef to done },
+                statuses = if (done) it.statuses + linkedStatus else it.statuses - linkedStatus.keys,
+                statusDays = it.statusDays + linkedStatus.keys.associateWith { today().toString() },
+            )
+        }
+        flushTaskWrites(interactive = true)
+    }
+
+    /** Google Tasks made from the same Gmail conversation as [email] (Gmail's "Add to Tasks"). */
+    private fun linkedTasks(email: ActionItem): List<ActionItem> {
+        val thread = gmailThreadId(email.link) ?: return emptyList()
+        return _state.value.app.cachedItems.filter { it.source == SourceType.TASKS && gmailThreadId(it.link) == thread }
+    }
+
+    private fun gmailThreadId(link: String?): String? =
+        link?.takeIf { it.contains("mail.google.com") }?.substringAfterLast('/')?.substringBefore('?')
+            ?.takeIf { it.length >= 8 && it.all { c -> c.isLetterOrDigit() } }
+
+    private var flushing = false
+
+    /**
+     * Sends queued Google Tasks changes. Each stays queued until Google accepts it (a task that no longer
+     * exists is dropped), and is retried at the next tick or refresh.
+     */
+    fun flushTaskWrites(interactive: Boolean) {
+        if (flushing || !platform.supportsGoogle) return
+        flushing = true
+        scope.launch {
+            var pending = emptyMap<String, Boolean>()
+            var ok = false
             try {
-                val token = platform.accessToken(listOf(Scopes.EMAIL, Scopes.TASKS_WRITE), interactive = true)
-                    ?: run { message("Not updated in Google Tasks: permission not given."); return@launch }
-                google.setTaskDone(token, item.externalRef, done)
-                message(if (done) "Marked done in Google Tasks." else "Reopened in Google Tasks.")
-            } catch (e: Exception) {
-                message("Done here, but Google Tasks wasn't updated: ${e.message}")
+                pending = _state.value.app.pendingTaskWrites
+                if (pending.isEmpty()) return@launch
+                val token = runCatching {
+                    platform.accessToken(listOf(Scopes.EMAIL, Scopes.TASKS_WRITE), interactive)
+                }.getOrElse { e ->
+                    if (interactive) message("Done here, but Google Tasks wasn't updated: ${e.message}")
+                    return@launch
+                }
+                if (token == null) {
+                    if (interactive) message("Not updated in Google Tasks yet: allow the app to update your tasks. It will retry at the next refresh.")
+                    return@launch
+                }
+                val sent = mutableListOf<String>()
+                var failure: String? = null
+                for ((ref, done) in pending) {
+                    try {
+                        google.setTaskDone(token, ref, done)
+                        sent += ref
+                    } catch (e: GoogleApiException) {
+                        // 404/410: the task was deleted in Google meanwhile; nothing left to update.
+                        if (e.code == 404 || e.code == 410) sent += ref else failure = e.message
+                    } catch (e: Exception) {
+                        failure = e.message ?: e.toString()
+                    }
+                }
+                ok = failure == null
+                if (sent.isNotEmpty()) update { st ->
+                    // Keep a newer change made while this one was being sent.
+                    st.copy(pendingTaskWrites = st.pendingTaskWrites.filterKeys { k -> k !in sent || st.pendingTaskWrites[k] != pending[k] })
+                }
+                when {
+                    failure != null -> message("Google Tasks wasn't updated: $failure. It will retry at the next refresh.")
+                    interactive && sent.isNotEmpty() -> message(
+                        if (pending.values.all { it }) "Completed in Google Tasks." else "Updated in Google Tasks."
+                    )
+                }
+            } finally {
+                flushing = false
+                // A tick made while this batch was being sent: send it now.
+                if (ok && _state.value.app.pendingTaskWrites.any { (k, v) -> pending[k] != v }) flushTaskWrites(interactive)
             }
         }
     }
@@ -449,7 +536,9 @@ class AppModel(
     fun newProjectFor(a: ActionItem, name: String) {
         val id = "u" + clock().toString(36)
         val def = ProjectDef(
-            id = id, name = name.trim(), keywords = Projects.tokens(name).toList().take(4), auto = false,
+            id = id, name = name.trim(),
+            // Short names like "OCS" have no long words; keep the whole name as a keyword then.
+            keywords = Projects.tokens(name).toList().take(4).ifEmpty { listOf(name.trim().lowercase()) }, auto = false,
             firstSeen = today().toString(), lastSeen = today().toString(), mentions = 1, sources = setOf(a.source),
         )
         update { it.copy(projects = it.projects + def) }

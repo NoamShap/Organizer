@@ -446,6 +446,13 @@ fun ItemRow(model: AppModel, p: PlannedItem, t: (String) -> String, zone: TimeZo
                     style = MaterialTheme.typography.bodySmall,
                     color = if (p.late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                // Emails and to-dos made from emails: answer the email, or do what it asks.
+                when (a.action) {
+                    com.organizer.core.EmailAction.REPLY -> t("act_reply")
+                    com.organizer.core.EmailAction.DO -> t("act_do")
+                    com.organizer.core.EmailAction.DO_AND_REPLY -> t("act_both")
+                    com.organizer.core.EmailAction.NONE -> null
+                }?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary) }
                 if (p.status == Status.AUTO_DONE) Text(t("done_auto"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 if (expanded) {
                     Spacer(Modifier.height(6.dp))
