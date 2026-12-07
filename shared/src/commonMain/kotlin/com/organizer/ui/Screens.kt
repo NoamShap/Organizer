@@ -218,6 +218,7 @@ fun SettingsScreen(model: AppModel, app: AppState, t: (String) -> String, about:
     var vip by remember { mutableStateOf(app.settings.vipPeople.joinToString(", ")) }
     var morning by remember { mutableStateOf(fmt(app.morningMinute)) }
     var names by remember { mutableStateOf(app.settings.myNames.joinToString(", ")) }
+    var topics by remember { mutableStateOf(app.settings.taskTopics.joinToString(", ")) }
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         item {
@@ -279,11 +280,13 @@ fun SettingsScreen(model: AppModel, app: AppState, t: (String) -> String, about:
                 OutlinedTextField(quietTo, { quietTo = it }, label = { Text(t("to")) }, singleLine = true, modifier = Modifier.weight(1f))
             }
             OutlinedTextField(vip, { vip = it }, label = { Text(t("vip")) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+            OutlinedTextField(topics, { topics = it }, label = { Text(t("task_topics")) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+            Text(t("task_topics_hint"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedTextField(morning, { morning = it }, label = { Text(t("morning")) }, singleLine = true, modifier = Modifier.padding(top = 8.dp))
             Button(onClick = {
                 val qs = parseHm(quietFrom); val qe = parseHm(quietTo)
                 model.setSettings(app.settings.copy(
-                    quietStart = qs ?: app.settings.quietStart, quietEnd = qe ?: app.settings.quietEnd, vipPeople = csv(vip), myNames = csv(names)))
+                    quietStart = qs ?: app.settings.quietStart, quietEnd = qe ?: app.settings.quietEnd, vipPeople = csv(vip), myNames = csv(names), taskTopics = csv(topics)))
                 parseHm(morning)?.let { model.setMorningMinute(it) }
             }, modifier = Modifier.padding(top = 8.dp)) { Text(t("save")) }
             HorizontalDivider(Modifier.padding(top = 12.dp))
@@ -292,6 +295,10 @@ fun SettingsScreen(model: AppModel, app: AppState, t: (String) -> String, about:
             ToggleRow(t("tasks_write_back"), app.settings.tasksWriteBack, note = t("tasks_write_back_note")) {
                 model.setSettings(app.settings.copy(tasksWriteBack = it))
             }
+            if (app.pendingTaskWrites.isNotEmpty()) Text(
+                "${t("tasks_pending")}: ${app.pendingTaskWrites.size}",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+            )
             HorizontalDivider(Modifier.padding(top = 12.dp))
 
             SectionTitle(t("nr_list"))

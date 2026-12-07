@@ -23,6 +23,10 @@ enum class SourceType { GMAIL, CALENDAR, TASKS, KEEP, LOCAL_NOTES }
 @Serializable
 enum class Status { OPEN, DONE, AUTO_DONE }
 
+/** What an email-based item asks you to do: answer the email, do what it asks, or both. */
+@Serializable
+enum class EmailAction { NONE, REPLY, DO, DO_AND_REPLY }
+
 /**
  * Raw item from a connector, normalized. [text] (email snippet, note body) is used only in memory
  * by the planner and is never persisted.
@@ -89,6 +93,8 @@ data class ActionItem(
     val ask: String = "",
     /** Provider reference for write-back (Google Tasks: "listId/taskId"). */
     val externalRef: String = "",
+    /** Emails and to-dos made from emails: reply to it, do what it asks, or both. */
+    val action: EmailAction = EmailAction.NONE,
 )
 
 /**
@@ -175,6 +181,11 @@ data class PlannerSettings(
     val notRelevant: List<NotRelevant> = emptyList(),
     /** Ticking a Google Tasks item also completes it in Google Tasks (needs the Tasks write permission). */
     val tasksWriteBack: Boolean = true,
+    /**
+     * Topics (client, project or system names) whose emails and tasks are always action items, even without
+     * a "please", from a no-reply sender, or past the undated-task limit.
+     */
+    val taskTopics: List<String> = listOf("OCS"),
 )
 
 val DEFAULT_CATEGORIES = listOf(

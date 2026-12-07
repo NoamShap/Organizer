@@ -59,17 +59,25 @@ object Projects {
         return out
     }
 
+    /**
+     * Case-insensitive whole-word (or whole-phrase) match. Short names and acronyms such as "OCS" match too;
+     * Hebrew words may carry a one-letter prefix (ו, ש, ה, כ, ל, ב, מ).
+     */
+    private val wordCache = mutableMapOf<String, Regex>()
+    fun wholeWord(term: String): Regex = wordCache.getOrPut(term) {
+        val prefix = if (term.firstOrNull()?.let(::isHebrew) == true) "[ושהכלבמ]?" else ""
+        Regex("(?<![\\p{L}\\p{N}])" + prefix + Regex.escape(term.lowercase()) + "(?![\\p{L}\\p{N}])")
+    }
+
     private fun terms(s: SourceItem): Set<String> = tokens(s.title) +
         (if (s.listName.isNotBlank()) tokens(s.listName) else emptySet())
 
     /** Does [text] mention [p] (any keyword as a whole word or phrase, or one of its people in [from])? */
     fun score(p: ProjectDef, text: String, from: String = ""): Int {
         val low = text.lowercase()
-        val words = tokens(text)
-        var hits = p.keywords.count { k ->
-            val kk = k.lowercase().trim()
-            kk.isNotEmpty() && (if (' ' in kk) low.contains(kk) else kk in words)
-        }
+        // The project's name counts as a keyword too, so a project called "OCS" matches "ocs", "Ocs" and "OCS".
+        val terms = (p.keywords + p.name).map { it.lowercase().trim() }.filter { it.length >= 2 }.distinct()
+        var hits = terms.count { kk -> wholeWord(kk).containsMatchIn(low) }
         if (from.isNotBlank()) hits += p.people.count { it.isNotBlank() && from.lowercase().contains(it.lowercase().trim()) }
         return hits
     }

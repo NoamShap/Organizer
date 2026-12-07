@@ -37,7 +37,10 @@ object Planner {
             var kind = Kind.FLEXIBLE
             var minutes: Int
             var ask = ""
+            var action = EmailAction.NONE
             val who = Rules.displayName(s.from)
+            // One of the user's "always a task" topics (e.g. a client or project name), any letter case.
+            val topic = settings.taskTopics.firstOrNull { Rules.mentionsTaskTopic(all, listOf(it)) }?.trim()
 
             when (s.source) {
                 SourceType.CALENDAR -> {
@@ -73,6 +76,7 @@ object Planner {
                             else -> ", read for progress"
                         }
                         level = if (mine.isNotEmpty()) Level.HIGH else Level.NORMAL
+                        action = if (mine.isNotEmpty()) EmailAction.DO else EmailAction.NONE
                         ask = when {
                             mine.isNotEmpty() -> "$kindWord ($who): you " + mine.first().let { l ->
                                 names.fold(l) { acc, n -> acc.replace(Regex("^\\s*" + Regex.escape(n.trim()) + "\\s*(will|to|should|:|-)?\\s*", RegexOption.IGNORE_CASE), "") }
@@ -85,22 +89,30 @@ object Planner {
                         Rules.deadline(focus)?.let { restriction = restriction.copy(notAfter = it); level = Level.HIGH }
                         if (restriction.notAfter == null) restriction = restriction.copy(anyTime = true)
                     } else {
-                        if (Rules.isIgnoredSender(s.from) || s.isNewsletter) continue
+                        // Mail about a task topic counts even from a system sender (e.g. no-reply notifications).
+                        if ((Rules.isIgnoredSender(s.from) || s.isNewsletter) && topic == null) continue
                         val request = Rules.looksLikeRequest(all)
                         val dl = Rules.deadline(all)
                         val needToday = Rules.containsAny(all, Rules.todayWords)
-                        if (!request && !vip && dl == null && !needToday) continue
+                        if (!request && !vip && dl == null && !needToday && topic == null) continue
+                        action = Rules.emailAction(all).let { if (it == EmailAction.NONE) EmailAction.DO else it }
                         reasons += "Email from ${Rules.displayName(s.from)}" + when {
                             dl != null -> ", asks by ${fmt(dl)}"
                             needToday -> ", needed today"
                             request -> ", asks for an action"
                             else -> ""
-                        }
+                        } + (topic?.let { ", about $it" } ?: "") + ", " + actionWords(action)
                         val wants = Rules.requestSentence(s.text) ?: Rules.requestSentence(s.title)
+                        val verb = when (action) {
+                            EmailAction.REPLY -> "a reply"
+                            EmailAction.DO_AND_REPLY -> "action and a reply"
+                            else -> "action"
+                        }
                         ask = (if (who.isNotBlank()) "$who: " else "") + (wants ?: when {
-                            dl != null -> "needs a reply by ${fmt(dl)}"
-                            needToday -> "needs a reply today"
-                            else -> "waiting for your reply"
+                            dl != null -> "needs $verb by ${fmt(dl)}"
+                            needToday -> "needs $verb today"
+                            action == EmailAction.REPLY -> "waiting for your reply"
+                            else -> "asks you to handle it"
                         })
                         if (dl != null) {
                             restriction = restriction.copy(notAfter = dl); level = Level.HIGH
@@ -113,9 +125,12 @@ object Planner {
                     val due = s.dueDate?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
                     when {
                         due == null -> {
-                            if (undatedTasks >= settings.maxUndatedTasks) continue
-                            undatedTasks++
-                            level = Level.LOW
+                            // Tasks about a task topic are never cut by the undated-task limit.
+                            if (topic == null) {
+                                if (undatedTasks >= settings.maxUndatedTasks) continue
+                                undatedTasks++
+                            }
+                            level = if (topic != null) Level.NORMAL else Level.LOW
                             restriction = restriction.copy(anyTime = true)
                             reasons += "Open task in ${s.listName} (no due date)"
                         }
@@ -127,8 +142,15 @@ object Planner {
                         }
                         else -> reasons += "Task due today in ${s.listName}"
                     }
+                    val fromEmail = s.text.contains("created from an email")
+                    if (fromEmail) {
+                        // A to-do made from an email: is it "answer the email" or "do what it asks"?
+                        action = Rules.emailAction(all.replace("(created from an email in Gmail)", ""))
+                            .let { if (it == EmailAction.NONE) EmailAction.DO else it }
+                        reasons += actionWords(action)
+                    }
                     ask = when {
-                        s.text.contains("created from an email") -> "Your to-do from an email"
+                        fromEmail -> "Your to-do from an email: " + actionWords(action)
                         restriction.overdue -> "Your task, overdue"
                         due == today -> "Your task, due today"
                         else -> "Your open task"
@@ -189,9 +211,18 @@ object Planner {
                 matchKey = key,
                 ask = ask,
                 externalRef = s.externalRef,
+                action = action,
             )
         }
         return out
+    }
+
+    /** Short words for what an email asks, used in reasons and summaries. */
+    fun actionWords(a: EmailAction): String = when (a) {
+        EmailAction.REPLY -> "reply to the email"
+        EmailAction.DO -> "do what the email asks"
+        EmailAction.DO_AND_REPLY -> "do what it asks, then reply"
+        EmailAction.NONE -> ""
     }
 
     fun matches(c: ImportanceCategory, s: SourceItem): Boolean {

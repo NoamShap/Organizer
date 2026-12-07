@@ -12,6 +12,43 @@ object Rules {
         "תוכל", "תוכלי", "אפשר ל", "בבקשה", "נא ", "צריך ש", "צריכה ש", "מחכה", "ממתין", "ממתינה",
         "אישור", "לאשר", "תאשר", "תאשרי", "דחוף", "להחזיר", "תחזור", "תחזרי", "לחתום", "תזכורת",
         "בהקדם", "תעדכן", "תעדכני",
+        // Work requests that don't use "please": tasks assigned by people or by work systems
+        "need to", "needs to", "have to", "has to", "to do", "todo", "to-do",
+        "assigned to you", "assigned you", "has been assigned", "new task", "task:", "action:", "for your action",
+        "pending your", "awaiting your", "requires your", "required by", "due date", "due by", "handle", "take care of",
+        "משימה", "משימות", "לטפל", "לטיפולך", "לטיפולכם", "טיפולך", "יש לטפל", "יש לבצע", "יש להעביר", "נדרש", "נדרשת",
+        "הוקצה", "שויך אליך", "ממתין לך", "ממתינה לך", "לביצוע", "עד תאריך",
+    )
+
+    /** Asks that are answered by writing back (no other work needed). */
+    val replyPhrases = listOf(
+        "let me know", "get back to me", "reply", "respond", "your response", "your answer", "your feedback",
+        "your thoughts", "your opinion", "what do you think", "thoughts?", "any update", "any news", "please confirm",
+        "can you confirm", "could you confirm", "confirm that", "are you available", "is that ok", "is it ok",
+        "would that work", "does that work", "do you agree", "rsvp", "please advise", "advise", "your input",
+        "update me", "keep me posted", "when can", "when will", "do you have", "did you", "approve", "your approval",
+        "תחזור אליי", "תחזרי אליי", "תחזור אלי", "תחזרי אלי", "תעדכן", "תעדכני", "עדכן אותי", "עדכני אותי", "מה דעתך",
+        "מה אתה חושב", "מה את חושבת", "תאשר", "תאשרי", "לאשר", "אישורך", "האם", "מתי", "אפשר לדעת",
+        "תענה", "תעני", "להשיב", "תשובה", "משוב", "פידבק", "מסכים", "מסכימה",
+    )
+
+    /**
+     * Asks that need work beyond a reply: send/prepare/fix/review something. Matched as words at the start
+     * of a phrase ("please send", "can you prepare", "need to fix"), English and Hebrew.
+     */
+    val doPhrases = listOf(
+        "send", "prepare", "fix", "review", "update the", "update our", "upload", "download", "install", "deploy",
+        "check", "test", "sign", "fill", "complete", "finish", "submit", "book", "pay", "transfer",
+        "schedule", "set up", "setup", "create", "write", "draft", "edit", "change", "add", "remove", "delete",
+        "move", "call me", "call the", "contact", "arrange", "organize", "organise", "handle", "take care", "look into",
+        "investigate", "resolve", "implement", "configure", "build", "print", "scan", "bring", "buy", "renew",
+        "share", "attach", "provide", "deliver", "collect", "pick up", "assigned",
+        "לשלוח", "תשלח", "תשלחי", "שלח", "שלחי", "להכין", "תכין", "תכיני", "לתקן", "תתקן", "תתקני", "לבדוק", "תבדוק",
+        "תבדקי", "לחתום", "תחתום", "תחתמי", "למלא", "תמלא", "תמלאי", "להשלים", "לסיים", "להגיש", "תגיש", "להזמין",
+        "תזמין", "לשלם", "תשלם", "להעביר", "תעביר", "תעבירי", "לקבוע", "תקבע", "תקבעי", "ליצור", "לכתוב", "תכתוב",
+        "לערוך", "לשנות", "להוסיף", "להסיר", "למחוק", "להתקשר", "תתקשר", "תתקשרי", "לסדר", "לארגן", "לטפל", "תטפל",
+        "תטפלי", "לבצע", "תבצע", "תבצעי", "להתקין", "לעדכן את", "להעלות", "לצרף", "תצרף", "לספק", "להביא", "לקנות",
+        "לחדש", "לאסוף", "לטיפולך", "לביצוע", "הוקצה", "שויך",
     )
 
     val urgentWords = listOf("urgent", "asap", "immediately", "דחוף", "מיידי", "בהקדם")
@@ -95,6 +132,45 @@ object Rules {
 
     fun looksLikeRequest(text: String): Boolean =
         containsAny(text, requestPhrases) || text.contains('?')
+
+    /** True if [text] mentions one of the user's "always a task" topics (whole word, any case). */
+    fun mentionsTaskTopic(text: String, topics: List<String>): Boolean = topics.any { t ->
+        val w = t.trim()
+        w.length >= 2 && Regex("(?<![\\p{L}\\p{N}])" + Regex.escape(w.lowercase()) + "(?![\\p{L}\\p{N}])")
+            .containsMatchIn(text.lowercase())
+    }
+
+    /** Whole-word phrase; Hebrew phrases may carry a one-letter prefix (ו, ש, ה, כ, ל, ב). */
+    private fun phraseRegex(p: String): Regex {
+        val hebrew = p.firstOrNull()?.let { it in '\u0590'..'\u05FF' } == true
+        return Regex("(?<![\\p{L}\\p{N}])" + (if (hebrew) "[ושהכלב]?" else "") + Regex.escape(p.lowercase()) + "(?![\\p{L}])")
+    }
+
+    private val doRegexes by lazy { doPhrases.map { phraseRegex(it) } }
+    private val replyRegexes by lazy { replyPhrases.map { phraseRegex(it) } }
+
+    /**
+     * What an email (or a to-do made from one) asks of you:
+     * REPLY = answer the email; DO = do the work it asks for; DO_AND_REPLY = do it, then reply (e.g. "send me the file").
+     * NONE if nothing is asked.
+     */
+    fun emailAction(text: String): EmailAction {
+        val t = text.lowercase()
+        val doIt = doRegexes.any { it.containsMatchIn(t) }
+        val reply = replyRegexes.any { it.containsMatchIn(t) }
+        // A bare question ("can you send the deck?") is only a reply when nothing else is asked.
+        val question = t.contains('?')
+        // "send me / send us / שלח לי" means the work comes back to the sender as an answer.
+        val backToSender = Regex("(send|forward|share|provide|לשלוח|שלח|שלחי|תשלח|תשלחי|להעביר|תעביר|תעבירי)\\s+(me|us|back|לי|אלי|אליי|לנו)")
+            .containsMatchIn(t)
+        return when {
+            doIt && (reply || backToSender) -> EmailAction.DO_AND_REPLY
+            doIt -> EmailAction.DO
+            reply || question -> EmailAction.REPLY
+            containsAny(t, requestPhrases) -> EmailAction.DO
+            else -> EmailAction.NONE
+        }
+    }
 
     /** Minutes from midnight of a "by 14:00" style deadline, if any. */
     fun deadline(text: String): Int? = parseTime(deadlinePrefix.find(text))
