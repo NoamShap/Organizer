@@ -26,7 +26,17 @@ object Planner {
         val out = mutableListOf<ActionItem>()
         var undatedTasks = 0
 
+        // Events already in the plan: their invitation emails would only repeat them.
+        val eventTitles = sources.filter { it.source == SourceType.CALENDAR }
+            .map { it.title.trim().lowercase() }.filter { it.length >= 3 }.toSet()
+
         for (s in sources) {
+            if (s.source == SourceType.GMAIL && Rules.isCalendarEmail(s.title, s.from, s.text)) {
+                // Answers and cancellations are information only.
+                if (Rules.isInviteResponse(s.title)) continue
+                val t = Rules.inviteTitle(s.title)
+                if (t.isNotBlank() && eventTitles.any { e -> e == t || (minOf(e.length, t.length) >= 4 && (e.contains(t) || t.contains(e))) }) continue
+            }
             val key = Rules.matchKey(s.title)
             if (Rules.isNotRelevant(settings.notRelevant, s.id, s.source, s.from, key)) continue
             val all = "${s.title}\n${s.text}"

@@ -133,6 +133,36 @@ object Rules {
     fun looksLikeRequest(text: String): Boolean =
         containsAny(text, requestPhrases) || text.contains('?')
 
+    private val invitePrefix = Regex(
+        "^\\s*((re|fw|fwd)\\s*:\\s*)*(invitation|updated invitation|new event|event invitation|invitation from google calendar|" +
+            "updated event|הזמנה|הזמנה מעודכנת|אירוע חדש|עדכון אירוע|הזמנה לאירוע)\\s*(with note)?\\s*:\\s*",
+        RegexOption.IGNORE_CASE,
+    )
+    private val responsePrefix = Regex(
+        "^\\s*(accepted|declined|tentatively accepted|tentative|maybe|canceled event|cancelled event|canceled|cancelled|" +
+            "event canceled|event cancelled|התקבל|התקבלה|נדחה|נדחתה|אולי|בוטל|בוטלה|אירוע בוטל|אישור הגעה|לא מגיע|לא מגיעה)" +
+            "(\\s+with note)?\\s*:\\s*",
+        RegexOption.IGNORE_CASE,
+    )
+    private val inviteSenders = listOf("calendar-notification@google.com", "calendar-server.bounces.google.com")
+    private val inviteMarkers = listOf(
+        "invitation from google calendar", "you have been invited", "has invited you", "join with google meet",
+        "join zoom meeting", "join the meeting now", "microsoft teams meeting", "reply for ", "going (", "rsvp",
+        "הוזמנת", "הזמנה מ-google calendar", "הצטרפות באמצעות google meet",
+    )
+
+    /** Emails that are calendar invitations, updates or answers to them (Google Calendar, Outlook, Zoom, Teams). */
+    fun isCalendarEmail(subject: String, from: String, text: String): Boolean =
+        invitePrefix.containsMatchIn(subject) || responsePrefix.containsMatchIn(subject) ||
+            containsAny(from, inviteSenders) || containsAny(text.take(600), inviteMarkers)
+
+    /** Someone's answer to your invitation or a cancellation: information only, never an action item. */
+    fun isInviteResponse(subject: String): Boolean = responsePrefix.containsMatchIn(subject)
+
+    /** The event title in an invitation subject: "Invitation: Budget review @ Mon Dec 7, 10am (IST)" -> "budget review". */
+    fun inviteTitle(subject: String): String =
+        subject.replace(invitePrefix, "").replace(responsePrefix, "").substringBefore(" @ ").trim().lowercase()
+
     /** True if [text] mentions one of the user's "always a task" topics (whole word, any case). */
     fun mentionsTaskTopic(text: String, topics: List<String>): Boolean = topics.any { t ->
         val w = t.trim()

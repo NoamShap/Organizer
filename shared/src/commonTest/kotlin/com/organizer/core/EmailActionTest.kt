@@ -85,3 +85,34 @@ class EmailActionTest {
         assertEquals(null, Projects.match(listOf(q), "documents"))
     }
 }
+
+class InviteEmailTest {
+    private val day = LocalDate(2026, 12, 4)
+    private fun extract(vararg s: SourceItem) = Planner.extract(s.toList(), DEFAULT_CATEGORIES, PlannerSettings(), day)
+    private val event = SourceItem("c1", SourceType.CALENDAR, "Budget review", start = 1L, end = 2L, calendarName = "Work", response = "needsAction")
+
+    @Test fun inviteForAnEventInThePlanIsHidden() {
+        val items = extract(
+            event,
+            SourceItem("g1", SourceType.GMAIL, "Invitation: Budget review @ Fri Dec 4, 2026 10am - 11am (IST) (noam@x.com)",
+                text = "Invitation from Google Calendar. Can you attend? Reply for noam@x.com", from = "Dana <dana@x.com>"),
+            SourceItem("g2", SourceType.GMAIL, "הזמנה מעודכנת: Budget review @ יום ו׳", text = "האם תגיע?", from = "Dana <dana@x.com>"),
+        )
+        assertEquals(listOf("c1"), items.map { it.id })
+    }
+
+    @Test fun answersToInvitesAreHidden() {
+        val items = extract(SourceItem("g3", SourceType.GMAIL, "Accepted: Planning @ Mon Dec 7", text = "Dana has accepted this invitation. Questions?", from = "Dana <dana@x.com>"))
+        assertTrue(items.isEmpty())
+    }
+
+    @Test fun inviteForAnotherDayStillShows() {
+        val items = extract(event, SourceItem("g4", SourceType.GMAIL, "Invitation: Offsite planning @ Thu Dec 10", text = "Can you attend?", from = "Dana <dana@x.com>"))
+        assertEquals(setOf("c1", "g4"), items.map { it.id }.toSet())
+    }
+
+    @Test fun normalEmailWithSameWordsIsKept() {
+        val items = extract(event, SourceItem("g5", SourceType.GMAIL, "Budget review numbers", text = "Can you send me the numbers?", from = "Dana <dana@x.com>"))
+        assertEquals(setOf("c1", "g5"), items.map { it.id }.toSet())
+    }
+}
